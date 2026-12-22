@@ -1,5 +1,13 @@
 # Release record
 
+## Window and sliding door release check
+
+Verification only. The planner, layout, project files, shared links and calculation code are unchanged. The recovery point is revision `a7612c4e02a509f5844718af9bfe7e21a4070574` (project format v16). Revert the check commit to remove the checks.
+
+- Run `node tests/check-openings.mjs` before release. Nine suites check the source, planner and both shared viewer bundles. A new synthetic drawing covers three scales, ten openings, individual pane counts, reordered saved openings, net wall area and cut lengths.
+- All 58 local suites passed. The focused check rejected each pre-fix page, a hidden opening control and a renderer missing style details. Restored pages passed.
+- A fresh local ten-sheet PDF import matched all 43 styles on desktop, phone and fallback. The fallback showed 63 panes. Saving and reopening preserved the styles and exported panel cuts. The public tests use synthetic data only. They do not replace browser checks on original drawings.
+
 ## Scheduled windows and sliding doors in scaled elevations
 
 R3 import update for the rectangular building reader. Use **Build from plans** with the original drawings to run the updated reader. Existing saved projects retain their recorded styles and remain compatible with v16.
