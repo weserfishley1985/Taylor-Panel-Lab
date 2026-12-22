@@ -441,8 +441,8 @@ function render(){
    const n=state.wallFinishes?.length||0;
    const materials=n?'<span>Masonry excluded on '+n+' wall section'+(n===1?'':'s')+'</span>':'';
    const fit=ref.notes.find(s=>s.includes('wall sections fitted ·')||s.startsWith('Canopies · '));
-   const {total,checks}=openingStyles(ref);
-   const styles=total?'<span>Opening styles · '+(total-checks.length)+' matched'+(checks.length?' · '+checks.length+' to check':'')+'</span>':'';
+   const {total,checks,resolved}=openingStyles(ref);
+   const styles=total?'<span>Opening styles · '+(total-checks.length-resolved.length)+' matched'+(resolved.length?' · '+resolved.length+' resolved for draft':'')+(checks.length?' · '+checks.length+' to check':'')+'</span>':'';
    result.innerHTML='<strong>'+esc(summary)+'</strong><span>'+esc(measurements||'')+'</span>'+(fit?'<span>'+esc(fit)+'</span>':'')+materials+styles+esc(warning||'')+'<span>Review drawing references →</span>';
   }
  }
@@ -855,7 +855,7 @@ function hookDepthForm(form,part){
  };
 }
 function openingStyles(ref){
- const groups=new Map(),checks=[],totalAtImport=ref.openings||[];
+ const groups=new Map(),checks=[],resolved=[],totalAtImport=ref.openings||[];
  let total=0;
  for(const row of totalAtImport){
   const match=/^Style · ([^·]+) · /.exec(row.detail);
@@ -863,16 +863,22 @@ function openingStyles(ref){
   total++;
   const name=match[1];
   if(name==='Review'||row.detail.includes(' · Check ')){checks.push(row);continue;}
+  if(row.detail.includes(' · Resolved '))resolved.push(row);
   const readable=name.replace(/(\d+)x(\d+)(?: top (\d+)%)?$/,(_,c,r,p)=>
    '· '+c+' across × '+r+' high'+(p?' · upper row '+p+'%':''));
   groups.set(readable,(groups.get(readable)||0)+1);
  }
- return {total,checks,groups};
+ return {total,checks,groups,resolved};
 }
 function styleReview(ref){
- const {total,checks,groups}=openingStyles(ref);
+ const {total,checks,groups,resolved}=openingStyles(ref);
  if(!total)return '';
- const warning=checks.length?' · '+checks.length+' to check':'';
+ const warning=(resolved.length?' · '+resolved.length+' resolved for draft':'')+(checks.length?' · '+checks.length+' to check':'');
+ const decisions=resolved.map(row=>{
+  const [detail,reason]=row.detail.split(' · Resolved ');
+  const where=detail.split(' · ').filter(s=>/^(?:Above |Entrance |Mark |North$|South$|East$|West$)/.test(s)).join(' · ');
+  return '<li style="margin-bottom:.6em"><strong>'+esc(where)+'</strong><br>'+esc(reason)+'</li>';
+ }).join('');
  const summary=[...groups].map(([label,n])=>'<li>'+esc(label)+' <strong>('+n+')</strong></li>').join('');
  const items=checks.map(row=>{
   const [ref,reason]=row.detail.split(' · Check ');
@@ -881,7 +887,9 @@ function styleReview(ref){
  }).join('');
  return '<details class="style-review" style="margin:.65em 0;border:1px solid #335b72;border-radius:10px;padding:.4em .85em"><summary style="cursor:pointer;line-height:1.5;padding:.5em 0;color:#71dbf9;font-weight:700">Window and door styles at import'+warning+'</summary>'+
   (items?'<p><strong>Check against the drawings</strong></p><ul>'+items+'</ul>':'')+
-  (summary?'<p><strong>Matched styles and pane layouts</strong></p><ul style="columns:18em;column-gap:2em">'+summary+'</ul>':'')+
+  (decisions?'<p><strong style="color:#75e4ce">Resolved for this draft</strong></p><ul>'+decisions+'</ul>'+
+   '<p style="color:#ffd384">These drawings disagree. Confirm the selected details with the architect before ordering.</p>':'')+
+  (summary?'<p><strong>Styles and pane layouts</strong></p><ul style="columns:18em;column-gap:2em">'+summary+'</ul>':'')+
   '<p>Pane layouts show visible divisions. They do not establish how a window opens. Confirm unclear styles and hardware with the supplier.</p></details>';
 }
 drawingReferences.onclick = () => {

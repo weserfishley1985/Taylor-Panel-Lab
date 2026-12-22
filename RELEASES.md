@@ -1,5 +1,15 @@
 # Release record
 
+## Conflicting opening details in floor plans and elevations
+
+R3 plan import and display change. Use **Build from plans** with the original PDF, then review **Window and door styles at import** under **Drawing references**. The two decisions apply to supported vector plans with registered commercial elevations. The reader uses only the supplied drawings and keeps the reason for each choice in the v16 opening reference.
+
+- Use a printed rough opening width when the plan tag, dimension and both extension lines match the measured opening on the same floor and wall. Keep the measured boundary and record the conflicting type width.
+- Restore a missing center division when a scheduled pair of glazed doors has an unambiguous scaled frame with two equal panes. Require matching clear sizes, outer sizes, center and transom height. Sidelights, incomplete details, uncertain scales and other disagreements still require review.
+- Draft choices cannot settle discrepancies in the construction documents. Confirm them with the architect before ordering. Existing projects retain their original descriptions. Opening boundaries, cut calculations, project format, published project data and share links are unchanged.
+- All 56 local suites passed. Blank desktop and mobile imports of a 25-sheet architectural PDF produced 66 matches and two draft decisions. The renderer produced two panes in the transom and four in the upper window. CSV output was identical to the prior baseline. A separate new drawing kept a conflicting style open through Undo and Save/Open checks.
+- Recovery point is `3902e2f8ecd0511bdddc22fd5569f0dad7ef2015`. Revert this release to restore the previous reader and viewer bundles.
+
 ## Automatic window and door styles from drawings
 
 R3 import and display change. Choose **Build from plans** with an original blueprint PDF. Open **Drawing references** to see window and door styles, matched layouts and items to check. The reader works locally without a model lookup, filename rules, or a remote recognition service.

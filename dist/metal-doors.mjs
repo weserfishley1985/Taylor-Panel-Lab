@@ -38,7 +38,12 @@ function schedule(pages,types) {
         const material=cells.slice(1,3).join(' ');
         const hasGlass=/\b(?:TEMP|TEMPERED|GLASS|GLAZED|GL|IGU)\b/.test(material);
         const noGlass=/^(?:HM|H\.M\.|WD|STL|WOOD|STEEL|ALUM)\s+[-–]$/.test(material);
-        const frame=cells[hasGlass&&/\s/.test(cells[1])?2:3];
+        const frameIndex=hasGlass&&/\s/.test(cells[1])?2:3;
+        const frame=cells[frameIndex];
+        // A positional guess alone must not override plotted glazing.
+        const column=row[idx+1+frameIndex];
+        const frameColumn=!!(pair&&hasGlass&&column&&lines.some(l=>/^FRAME(?: TYPE)?$/i.test(l.text.trim())&&
+          l.y<y&&column.x>=l.x-l.height*3&&column.right<=l.right+l.height));
         const design=types?.frames.get(frame);
         let style=readOpeningStyle(kind,remarks,!!pair);
         if(leaf){
@@ -50,7 +55,7 @@ function schedule(pages,types) {
           else if(drawn)style=drawn;
         }
         const evidence='Schedule sheet '+page.number+(leaf?' · Type '+type+' on sheet '+leaf.sheet:'');
-        rows.set(mark,{mark,width,height,kind,pair:!!pair,page:page.number,style,evidence,design});
+        rows.set(mark,{mark,width,height,kind,pair:!!pair,page:page.number,style,evidence,design,frameColumn});
       }
     }
   }
@@ -204,7 +209,8 @@ export async function readMetalDoors(doc,env,types) {
         const start=trace(wall,row,station,floor.lines,frame,shop);
         if(start==null||matches.some(m=>m.side===side&&m.start===start))continue;
         const {width,height,kind,mark}=row;
-        matches.push({side,start,width,height,kind,sill:0,mark,style:row.style,evidence:row.evidence,design:row.design});
+        matches.push({side,start,width,height,kind,sill:0,mark,style:row.style,evidence:row.evidence,design:row.design,
+          pair:row.pair,schedulePage:row.page,frameColumn:row.frameColumn});
       }
     }
     if(matches.length===1&&!placed.some(p=>p.side===matches[0].side&&

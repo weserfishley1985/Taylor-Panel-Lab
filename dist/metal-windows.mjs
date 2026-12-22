@@ -1,3 +1,4 @@
+import {confirmedRoughWidth,usePairedFrame} from './opening-conflicts.mjs';
 import {paneStyle} from './opening-styles.mjs';
 import {partialFrame} from './metal-doors.mjs';
 // Elevations plotted from CAD storefronts use a pair of opposing filled
@@ -129,7 +130,8 @@ function planMarks(pages,env,types){
    if(!type||l.axis!=='x')continue;
    const x=((l.x+l.right)/2-f.x)/f.scale,y=(l.y-l.height*.4-f.y)/f.scale;
    for(const [side,across,at] of [['North',y,x],['South',env.officeDepth-y,x],['East',env.width-x,y]]){
-    if(Math.abs(across)<=4)marks.push({side,at,upper,type,mark:l.text,page:page.number});
+    if(Math.abs(across)<=4)marks.push({side,at,upper,type,mark:l.text,page:page.number,
+      registration:f,plan:page,edge:side==='North'?0:side==='South'?env.officeDepth:env.width});
    }
    if(marks.length>1000)return [];
   }
@@ -142,7 +144,14 @@ export async function readMetalWindows(doc,env,doors,types){
  const ink=linework(await doc.paths(page.number));
  const schedule=windowSchedule(doc.pages),marks=planMarks(doc.pages,env,types);
  const wood=page.lines.some(l=>/\b(?:WOOD (?:SIDING|INFILL)|T\s*&\s*G\s+WOOD)\b/i.test(l.text));
- const result=[];
+ const result=[],plans=new Map();
+ async function planInk(number){
+  if(!plans.has(number)&&plans.size<8){
+   try{plans.set(number,linework(await doc.paths(number)));}
+   catch(error){if(error?.name==='AbortError')throw error;plans.set(number,null);}
+  }
+  return plans.get(number);
+ }
  let estimated=0,mismatch=0;
  for(const [side,span] of [['North',env.width],['South',env.width],['East',env.officeDepth],['West',env.depth]]){
   const frame=viewFrame(side,page.lines,span,env,ink);
@@ -170,11 +179,15 @@ export async function readMetalWindows(doc,env,doors,types){
       const x=(p.l+p.r)/24,station=frame.reverse?span-x:x;
       return station>at&&station<at+w&&p.sill>=base*12-1;
      });
-     const style=paneStyle(panes,name);
+     let style=paneStyle(panes,name);
      let note=' · Entrance '+door.mark;
      if(name==='Transom'&&door.design){
       const row=item.group.filter(p=>p.sill>=base*12-1);
-      if(row.length!==door.design.count)note+=' · Check transom divisions. Sheet '+page.number+' shows '+row.length+' and frame sheet '+door.design.sheet+' shows '+door.design.count;
+      if(usePairedFrame(door,{start:at,width:w,height:head-base,lights,count:row.length})){
+       style='Transom 2x1';
+       note+=' · Resolved 2 transom panes. The schedule on sheet '+door.schedulePage+' specifies frame '+door.design.mark+
+        ' on sheet '+door.design.sheet+'. Sheet '+page.number+' shows 1 pane.';
+      }else if(row.length!==door.design.count)note+=' · Check transom divisions. Sheet '+page.number+' shows '+row.length+' and frame sheet '+door.design.sheet+' shows '+door.design.count;
      }
      add(at,w,base,head,'Window',style,note);
     };
@@ -194,7 +207,10 @@ export async function readMetalWindows(doc,env,doors,types){
       const below=facade.find(o=>Math.abs(o.start+o.width/2-start-width/2)<.5&&o.height<sill);
       if(below)note+=' · Above '+below.mark;
       const size=n=>Math.floor(n)+'′'+(Math.round(n*12)%12?Math.round(n*12)%12+'″':'');
-      note+=' · Check width. Elevation shows '+size(width)+' and type sheet '+m.type.sheet+' shows '+size(m.type.width);
+      if(confirmedRoughWidth(m,start+width/2,width,await planInk(m.page))){
+       note+=' · Resolved '+size(width)+' rough opening on sheet '+m.page+' agrees with sheet '+page.number+
+        '. Type '+m.mark+' on sheet '+m.type.sheet+' shows '+size(m.type.width)+'.';
+      }else note+=' · Check width. Elevation shows '+size(width)+' and type sheet '+m.type.sheet+' shows '+size(m.type.width);
      }
     }
     add(start,width,sill,head,'Window',paneStyle(item.group),note);

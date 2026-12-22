@@ -2873,8 +2873,8 @@ function render(){
    const n=state.wallFinishes?.length||0;
    const materials=n?'<span>Masonry excluded on '+n+' wall section'+(n===1?'':'s')+'</span>':'';
    const fit=ref.notes.find(s=>s.includes('wall sections fitted ·')||s.startsWith('Canopies · '));
-   const {total,checks}=openingStyles(ref);
-   const styles=total?'<span>Opening styles · '+(total-checks.length)+' matched'+(checks.length?' · '+checks.length+' to check':'')+'</span>':'';
+   const {total,checks,resolved}=openingStyles(ref);
+   const styles=total?'<span>Opening styles · '+(total-checks.length-resolved.length)+' matched'+(resolved.length?' · '+resolved.length+' resolved for draft':'')+(checks.length?' · '+checks.length+' to check':'')+'</span>':'';
    result.innerHTML='<strong>'+esc(summary)+'</strong><span>'+esc(measurements||'')+'</span>'+(fit?'<span>'+esc(fit)+'</span>':'')+materials+styles+esc(warning||'')+'<span>Review drawing references →</span>';
   }
  }
@@ -3306,7 +3306,7 @@ function hookDepthForm(form,part){
  };
 }
 function openingStyles(ref){
- const groups=new Map(),checks=[],totalAtImport=ref.openings||[];
+ const groups=new Map(),checks=[],resolved=[],totalAtImport=ref.openings||[];
  let total=0;
  for(const row of totalAtImport){
   const match=/^Style · ([^·]+) · /.exec(row.detail);
@@ -3314,16 +3314,22 @@ function openingStyles(ref){
   total++;
   const name=match[1];
   if(name==='Review'||row.detail.includes(' · Check ')){checks.push(row);continue;}
+  if(row.detail.includes(' · Resolved '))resolved.push(row);
   const readable=name.replace(/(\d+)x(\d+)(?: top (\d+)%)?$/,(_,c,r,p)=>
    '· '+c+' across × '+r+' high'+(p?' · upper row '+p+'%':''));
   groups.set(readable,(groups.get(readable)||0)+1);
  }
- return {total,checks,groups};
+ return {total,checks,groups,resolved};
 }
 function styleReview(ref){
- const {total,checks,groups}=openingStyles(ref);
+ const {total,checks,groups,resolved}=openingStyles(ref);
  if(!total)return '';
- const warning=checks.length?' · '+checks.length+' to check':'';
+ const warning=(resolved.length?' · '+resolved.length+' resolved for draft':'')+(checks.length?' · '+checks.length+' to check':'');
+ const decisions=resolved.map(row=>{
+  const [detail,reason]=row.detail.split(' · Resolved ');
+  const where=detail.split(' · ').filter(s=>/^(?:Above |Entrance |Mark |North$|South$|East$|West$)/.test(s)).join(' · ');
+  return '<li style="margin-bottom:.6em"><strong>'+esc(where)+'</strong><br>'+esc(reason)+'</li>';
+ }).join('');
  const summary=[...groups].map(([label,n])=>'<li>'+esc(label)+' <strong>('+n+')</strong></li>').join('');
  const items=checks.map(row=>{
   const [ref,reason]=row.detail.split(' · Check ');
@@ -3332,7 +3338,9 @@ function styleReview(ref){
  }).join('');
  return '<details class="style-review" style="margin:.65em 0;border:1px solid #335b72;border-radius:10px;padding:.4em .85em"><summary style="cursor:pointer;line-height:1.5;padding:.5em 0;color:#71dbf9;font-weight:700">Window and door styles at import'+warning+'</summary>'+
   (items?'<p><strong>Check against the drawings</strong></p><ul>'+items+'</ul>':'')+
-  (summary?'<p><strong>Matched styles and pane layouts</strong></p><ul style="columns:18em;column-gap:2em">'+summary+'</ul>':'')+
+  (decisions?'<p><strong style="color:#75e4ce">Resolved for this draft</strong></p><ul>'+decisions+'</ul>'+
+   '<p style="color:#ffd384">These drawings disagree. Confirm the selected details with the architect before ordering.</p>':'')+
+  (summary?'<p><strong>Styles and pane layouts</strong></p><ul style="columns:18em;column-gap:2em">'+summary+'</ul>':'')+
   '<p>Pane layouts show visible divisions. They do not establish how a window opens. Confirm unclear styles and hardware with the supplier.</p></details>';
 }
 drawingReferences.onclick = () => {
@@ -3948,7 +3956,12 @@ function schedule(pages,types) {
         const material=cells.slice(1,3).join(' ');
         const hasGlass=/\b(?:TEMP|TEMPERED|GLASS|GLAZED|GL|IGU)\b/.test(material);
         const noGlass=/^(?:HM|H\.M\.|WD|STL|WOOD|STEEL|ALUM)\s+[-–]$/.test(material);
-        const frame=cells[hasGlass&&/\s/.test(cells[1])?2:3];
+        const frameIndex=hasGlass&&/\s/.test(cells[1])?2:3;
+        const frame=cells[frameIndex];
+        // A positional guess alone must not override plotted glazing.
+        const column=row[idx+1+frameIndex];
+        const frameColumn=!!(pair&&hasGlass&&column&&lines.some(l=>/^FRAME(?: TYPE)?$/i.test(l.text.trim())&&
+          l.y<y&&column.x>=l.x-l.height*3&&column.right<=l.right+l.height));
         const design=types?.frames.get(frame);
         let style=readOpeningStyle(kind,remarks,!!pair);
         if(leaf){
@@ -3960,7 +3973,7 @@ function schedule(pages,types) {
           else if(drawn)style=drawn;
         }
         const evidence='Schedule sheet '+page.number+(leaf?' · Type '+type+' on sheet '+leaf.sheet:'');
-        rows.set(mark,{mark,width,height,kind,pair:!!pair,page:page.number,style,evidence,design});
+        rows.set(mark,{mark,width,height,kind,pair:!!pair,page:page.number,style,evidence,design,frameColumn});
       }
     }
   }
@@ -4114,7 +4127,8 @@ async function readMetalDoors(doc,env,types) {
         const start=trace(wall,row,station,floor.lines,frame,shop);
         if(start==null||matches.some(m=>m.side===side&&m.start===start))continue;
         const {width,height,kind,mark}=row;
-        matches.push({side,start,width,height,kind,sill:0,mark,style:row.style,evidence:row.evidence,design:row.design});
+        matches.push({side,start,width,height,kind,sill:0,mark,style:row.style,evidence:row.evidence,design:row.design,
+          pair:row.pair,schedulePage:row.page,frameColumn:row.frameColumn});
       }
     }
     if(matches.length===1&&!placed.some(p=>p.side===matches[0].side&&
@@ -4130,6 +4144,7 @@ async function readMetalDoors(doc,env,types) {
 return {partialFrame,readMetalDoors};
 };
 factories["metal-windows"]=function(){
+const {confirmedRoughWidth,usePairedFrame}=use("opening-conflicts");
 const {paneStyle}=use("opening-styles");
 const {partialFrame}=use("metal-doors");
 // Elevations plotted from CAD storefronts use a pair of opposing filled
@@ -4261,7 +4276,8 @@ function planMarks(pages,env,types){
    if(!type||l.axis!=='x')continue;
    const x=((l.x+l.right)/2-f.x)/f.scale,y=(l.y-l.height*.4-f.y)/f.scale;
    for(const [side,across,at] of [['North',y,x],['South',env.officeDepth-y,x],['East',env.width-x,y]]){
-    if(Math.abs(across)<=4)marks.push({side,at,upper,type,mark:l.text,page:page.number});
+    if(Math.abs(across)<=4)marks.push({side,at,upper,type,mark:l.text,page:page.number,
+      registration:f,plan:page,edge:side==='North'?0:side==='South'?env.officeDepth:env.width});
    }
    if(marks.length>1000)return [];
   }
@@ -4274,7 +4290,14 @@ async function readMetalWindows(doc,env,doors,types){
  const ink=linework(await doc.paths(page.number));
  const schedule=windowSchedule(doc.pages),marks=planMarks(doc.pages,env,types);
  const wood=page.lines.some(l=>/\b(?:WOOD (?:SIDING|INFILL)|T\s*&\s*G\s+WOOD)\b/i.test(l.text));
- const result=[];
+ const result=[],plans=new Map();
+ async function planInk(number){
+  if(!plans.has(number)&&plans.size<8){
+   try{plans.set(number,linework(await doc.paths(number)));}
+   catch(error){if(error?.name==='AbortError')throw error;plans.set(number,null);}
+  }
+  return plans.get(number);
+ }
  let estimated=0,mismatch=0;
  for(const [side,span] of [['North',env.width],['South',env.width],['East',env.officeDepth],['West',env.depth]]){
   const frame=viewFrame(side,page.lines,span,env,ink);
@@ -4302,11 +4325,15 @@ async function readMetalWindows(doc,env,doors,types){
       const x=(p.l+p.r)/24,station=frame.reverse?span-x:x;
       return station>at&&station<at+w&&p.sill>=base*12-1;
      });
-     const style=paneStyle(panes,name);
+     let style=paneStyle(panes,name);
      let note=' · Entrance '+door.mark;
      if(name==='Transom'&&door.design){
       const row=item.group.filter(p=>p.sill>=base*12-1);
-      if(row.length!==door.design.count)note+=' · Check transom divisions. Sheet '+page.number+' shows '+row.length+' and frame sheet '+door.design.sheet+' shows '+door.design.count;
+      if(usePairedFrame(door,{start:at,width:w,height:head-base,lights,count:row.length})){
+       style='Transom 2x1';
+       note+=' · Resolved 2 transom panes. The schedule on sheet '+door.schedulePage+' specifies frame '+door.design.mark+
+        ' on sheet '+door.design.sheet+'. Sheet '+page.number+' shows 1 pane.';
+      }else if(row.length!==door.design.count)note+=' · Check transom divisions. Sheet '+page.number+' shows '+row.length+' and frame sheet '+door.design.sheet+' shows '+door.design.count;
      }
      add(at,w,base,head,'Window',style,note);
     };
@@ -4326,7 +4353,10 @@ async function readMetalWindows(doc,env,doors,types){
       const below=facade.find(o=>Math.abs(o.start+o.width/2-start-width/2)<.5&&o.height<sill);
       if(below)note+=' · Above '+below.mark;
       const size=n=>Math.floor(n)+'′'+(Math.round(n*12)%12?Math.round(n*12)%12+'″':'');
-      note+=' · Check width. Elevation shows '+size(width)+' and type sheet '+m.type.sheet+' shows '+size(m.type.width);
+      if(confirmedRoughWidth(m,start+width/2,width,await planInk(m.page))){
+       note+=' · Resolved '+size(width)+' rough opening on sheet '+m.page+' agrees with sheet '+page.number+
+        '. Type '+m.mark+' on sheet '+m.type.sheet+' shows '+size(m.type.width)+'.';
+      }else note+=' · Check width. Elevation shows '+size(width)+' and type sheet '+m.type.sheet+' shows '+size(m.type.width);
      }
     }
     add(start,width,sill,head,'Window',paneStyle(item.group),note);
@@ -8487,6 +8517,7 @@ function paneStyle(panes,name='Glazing'){
 return {styleReference,readOpeningStyle,tableStyles,paneStyle};
 };
 factories["type-drawings"]=function(){
+const {pairedFrame}=use("opening-conflicts");
 // Type letters are local to a set. Find the illustrated leaves above
 // their callouts, then use the printed schedule to select the right type.
 function plotted(paths){
@@ -8540,8 +8571,8 @@ async function typeDrawings(doc){
  for(const page of doc.pages){
   const titles=page.lines.filter(l=>l.axis==='x'&&/^(?:DOOR|WINDOW|FRAME) TYPES$/i.test(l.text.trim()));
   if(!titles.length||titles.length>12||++read>8||page.lines.length>12000)continue;
-  let ink;
-  try{ink=plotted(await doc.paths(page.number));}catch(error){if(error?.name==='AbortError')throw error;}
+  let ink,paths;
+  try{paths=await doc.paths(page.number);ink=plotted(paths);}catch(error){if(error?.name==='AbortError')throw error;}
   if(!ink)continue;
   for(const title of titles){
    const next=titles.filter(t=>t.x>title.x&&Math.abs(t.y-title.y)<title.height).sort((a,b)=>a.x-b.x)[0];
@@ -8563,7 +8594,7 @@ async function typeDrawings(doc){
     }else{
      const panes=ink.rectangles.filter(q=>q.l>k.x-h&&q.r<end&&q.b<k.y-7*h&&q.b>k.y-24*h&&q.w>2*h&&q.h>h&&q.h<6*h);
      if(panes.length&&panes.every(p=>Math.abs(p.t-panes[0].t)<1&&Math.abs(p.b-panes[0].b)<1))
-      unique(frames,mark,{count:panes.length,sheet});
+      unique(frames,mark,{count:panes.length,sheet,mark,detail:pairedFrame(title,page.lines,panes,paths)});
     }
    }
   }
@@ -8573,6 +8604,96 @@ async function typeDrawings(doc){
 
 
 return {typeDrawings};
+};
+factories["opening-conflicts"]=function(){
+// Only choose between conflicting *descriptions* of an existing opening.
+// A type, scale or rough opening alone cannot set the size of a cut.
+const near=(a,b,t)=>Math.abs(a-b)<=t;
+const mid=line=>(line.x+line.right)/2;
+
+// Normalize a dimension chain to station along the wall and distance from
+// it. Require a printed R.O. callout, a dimension rule and two extension
+// lines returning to the wall, all on the registered floor plan.
+function confirmedRoughWidth(mark,center,width,ink){
+ const {side,plan,registration:f,edge,at}=mark;
+ if(!ink||!plan||!(f?.scale>0)||!near(at,center,.25))return false;
+ const east=side==='East',scale=f.scale,origin=east?f.y:f.x;
+ const wall=(east?f.x:f.y)+edge*scale;
+ const labels=plan.lines.filter(l=>l.axis===(east?'y':'x')&&
+  near(east?l.y-(l.right-l.x)/2:mid(l),origin+center*scale,.25*scale));
+ if(labels.length>80)return false;
+ const cross=l=>east?l.x:l.y;
+ const ro=labels.filter(l=>/^(?:R\.?\s*O\.?|ROUGH OPENING)$/i.test(l.text.trim()));
+ const dims=[];
+ for(const label of labels){
+  const match=/^(\d{1,2})[′']\s*-?\s*(\d{1,2})[″"]$/.exec(label.text.trim());
+  if(!match||+match[2]>=12)continue;
+  const y=cross(label),h=label.height;
+  if(!ro.some(l=>Math.abs(cross(l)-y)<1.8*h&&Math.abs(cross(l)-y)>.5*h))continue;
+  if((y-wall)*(side==='North'?-1:1)<scale)continue;
+  dims.push({y,h,size:+match[1]+match[2]/12});
+ }
+ // A second annotated width at the same station is ambiguous.
+ if(dims.length!==1||!near(dims[0].size,width,1e-5))return false;
+ const {y,h}=dims[0],a=origin+(center-width/2)*scale,b=a+width*scale;
+ const tol=scale/8;
+ const witnessed=x=>east
+  ?ink.horizontal.some(s=>near(s.y,x,tol)&&near(s.l,wall,scale)&&s.r>=y-h*.4)
+  :ink.vertical.some(s=>near(s.x,x,tol)&&(side==='North'
+   ?near(s.b,wall,scale)&&s.t<=y+h*.4:near(s.t,wall,scale)&&s.b>=y-h*.4));
+ if(!witnessed(a)||!witnessed(b))return false;
+ return east
+  ?ink.vertical.some(s=>near(s.x,y,h*.6)&&near(s.t,a,scale)&&near(s.b,b,scale))
+  :ink.horizontal.some(s=>near(s.y,y,h*.6)&&near(s.l,a,scale)&&near(s.r,b,scale));
+}
+
+// Recover a complete two-light frame from a scaled frame-type diagram.
+// The outer path wraps around the open door below the transom. Derive
+// the clear door and outside frame dimensions independently of the panes.
+function pairedFrame(title,lines,panes,paths){
+ if(panes.length!==2||paths.length>100000)return;
+ const scales=lines.filter(l=>l.axis==='x'&&l.x>=title.x-title.height&&l.x<=title.right+title.height&&
+  l.y>title.y&&l.y<title.y+title.height*2)
+  .map(l=>/^(?:SCALE\s*:?\s*)?(\d+)\s*\/\s*(\d+)\s*["″]\s*=\s*1[′'](?:\s*-?\s*0["″])?$/i.exec(l.text.trim())).filter(Boolean);
+ if(scales.length!==1)return;
+ const unit=6*scales[0][1]/scales[0][2]; // plotted points per inch
+ if(!Number.isFinite(unit)||unit<.25||unit>12)return;
+ const [a,b]=[...panes].sort((a,b)=>a.l-b.l),gap=b.l-a.r;
+ const close=(x,y)=>near(x,y,unit*.35);
+ if(!close(a.t,b.t)||!close(a.b,b.b)||!close(a.r-a.l,b.r-b.l)||gap<unit||gap>4*unit)return;
+ let detail;
+ for(const path of paths){
+  if(path.length!==9||path[0].x!==path[8].x||path[0].y!==path[8].y)continue;
+  const xs=[...new Set(path.map(p=>p.x))].sort((a,b)=>a-b);
+  const ys=[...new Set(path.map(p=>p.y))].sort((a,b)=>a-b);
+  if(xs.length!==4||ys.length!==3)continue;
+  const [l,left,right,r]=xs,[t,head,base]=ys;
+  if(!close(left,a.l)||!close(right,b.r)||!close(left-l,gap)||!close(r-right,gap)||
+     !close(a.t-t,gap)||!close(head-a.b,gap))continue;
+  const bar=(x1,x2,y)=>path.slice(1).some((p,i)=>p.y===y&&path[i].y===y&&
+    Math.min(p.x,path[i].x)===x1&&Math.max(p.x,path[i].x)===x2);
+  if(!bar(l,r,t)||!bar(left,right,head)||!bar(l,left,base)||!bar(right,r,base)||
+     path.slice(1).some((p,i)=>p.x!==path[i].x&&p.y!==path[i].y))continue;
+  if(detail)return; // multiple matching outlines
+  detail={doorWidth:(right-left)/unit,doorHeight:(base-head)/unit,
+   width:(r-l)/unit,height:(head-t)/unit};
+ }
+ return detail;
+}
+
+// A simplified elevation can omit a mullion. Only restore it for a
+// uniquely scheduled, centered pair with the same clear and frame sizes.
+function usePairedFrame(door,opening){
+ const d=door.design,q=d?.detail;
+ if(!q||!d.mark||!door.schedulePage||!door.pair||!door.frameColumn||
+    !/^Paired glazed door\b/.test(door.style)||d.count!==2||
+    opening.lights||opening.count!==1)return false;
+ return near(q.doorWidth,door.width*12,.5)&&near(q.doorHeight,door.height*12,.5)&&
+  near(q.width,opening.width*12,.5)&&near(q.height,opening.height*12,.5)&&
+  near(door.start+door.width/2,opening.start+opening.width/2,.5/12);
+}
+
+return {confirmedRoughWidth,pairedFrame,usePairedFrame};
 };
 factories["opening-fills"]=function(){
 const {validateOpening,wallPoint}=use("walls");

@@ -1,3 +1,4 @@
+import {pairedFrame} from './opening-conflicts.mjs';
 // Type letters are local to a set. Find the illustrated leaves above
 // their callouts, then use the printed schedule to select the right type.
 function plotted(paths){
@@ -51,8 +52,8 @@ export async function typeDrawings(doc){
  for(const page of doc.pages){
   const titles=page.lines.filter(l=>l.axis==='x'&&/^(?:DOOR|WINDOW|FRAME) TYPES$/i.test(l.text.trim()));
   if(!titles.length||titles.length>12||++read>8||page.lines.length>12000)continue;
-  let ink;
-  try{ink=plotted(await doc.paths(page.number));}catch(error){if(error?.name==='AbortError')throw error;}
+  let ink,paths;
+  try{paths=await doc.paths(page.number);ink=plotted(paths);}catch(error){if(error?.name==='AbortError')throw error;}
   if(!ink)continue;
   for(const title of titles){
    const next=titles.filter(t=>t.x>title.x&&Math.abs(t.y-title.y)<title.height).sort((a,b)=>a.x-b.x)[0];
@@ -74,7 +75,7 @@ export async function typeDrawings(doc){
     }else{
      const panes=ink.rectangles.filter(q=>q.l>k.x-h&&q.r<end&&q.b<k.y-7*h&&q.b>k.y-24*h&&q.w>2*h&&q.h>h&&q.h<6*h);
      if(panes.length&&panes.every(p=>Math.abs(p.t-panes[0].t)<1&&Math.abs(p.b-panes[0].b)<1))
-      unique(frames,mark,{count:panes.length,sheet});
+      unique(frames,mark,{count:panes.length,sheet,mark,detail:pairedFrame(title,page.lines,panes,paths)});
     }
    }
   }
