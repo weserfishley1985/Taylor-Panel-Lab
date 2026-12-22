@@ -1,5 +1,15 @@
 # Release record
 
+## Scheduled windows and sliding doors in scaled elevations
+
+R3 import update for the rectangular building reader. Use **Build from plans** with the original drawings to run the updated reader. Existing saved projects retain their recorded styles and remain compatible with v16.
+
+- Match a scheduled multi-panel sliding door to adjoining measured leaves and their nested frames before inferring glazing. Record the inference in the drawing references. A wide opening alone is insufficient.
+- Check meeting rails and quantities for same-size fixed and single-hung windows. Read center mullions in fixed windows, sloping clerestory frames and repeated panels in scheduled garage doors. Use unique nearby floor-plan marks for equal-size door types only when the scaled plan has matching overall dimensions on both axes.
+- This changes the display evidence attached to existing openings. It does not add cuts, revise measurements or change the interface. Ambiguous drawings can still require review. Verify glazing and hardware with the supplier.
+- Checked new synthetic cases, including missing pane evidence, mismatched leaf counts, conflicting marks, incomplete schedules and ambiguous plans. All 57 local suites passed. A fresh ten-sheet import showed all 43 styles in desktop and phone tests. The WebGL and SVG viewers passed save and reopen. Opening measurements and exported panel cuts were unchanged. Checked both shared viewers and the offline planner.
+- Restore revision 467083e4b3963ddd4153480379733a2ba5cd1c94 for the previous reader and bundled pages.
+
 ## Workspace and editor redesign
 
 R2 interface update for Taylor Panel Lab. Start with a blank workspace and choose **Build from plans**, **Build by dimensions**, **Locate & trace**, **Build from photos**, or **Draw roof planes**. Search the 20 tools with the search box or press / to focus it. **Planner** returns to the current model. **Reports** goes to the PDF options. The existing project and drawing references remain in memory when switching between views.

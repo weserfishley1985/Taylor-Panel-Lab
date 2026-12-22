@@ -1,4 +1,4 @@
-import {readOpeningStyle,styleReference} from './opening-styles.mjs';
+import {scheduleFeet,elevationStrokes,frameEvidence,resolveElevationStyles} from './elevation-styles.mjs';
 import {drawingScale, linesOn} from './cad-measurements.mjs';
 import {validateOpening} from './walls.mjs';
 
@@ -33,20 +33,18 @@ function scheduleRows(lines,sheet) {
     if(!heightColumn)continue;
     const cells=lines.filter(l=>l.y>header.y && near(l.x,header.x,24*gap) && l.x>=header.x-gap)
       .sort((a,b)=>a.y-b.y);
-    const feet=text=>{
-      const match=/^(\d{1,2})\s*'(?:\s*-?\s*(\d{1,2})\s*")?$/.exec(text);
-      if(!match || Number(match[2])>=12)return null;
-      return Number(match[1])+Number(match[2]||0)/12;
-    };
+    const typeColumn=lines.filter(l=>l.x<header.x-gap&&l.x>header.x-7*gap&&/^[A-Z0-9]{1,5}$/.test(l.text));
     let last=header.y;
     for(let i=0;i<cells.length && cells[i].y-last<5*gap;){
       const y=cells[i].y,row=[];
       while(i<cells.length && cells[i].y-y<gap*.55)row.push(cells[i++]);
       row.sort((a,b)=>a.x-b.x);
-      const width=feet(row[0]?.text),height=feet(row[1]?.text);
+      const width=scheduleFeet(row[0]?.text),height=scheduleFeet(row[1]?.text);
       if(!width || !height || !near(row[0].x,header.x,2*gap) || row[1].x>heightColumn.right+gap)continue;
       const note=row.slice(2).map(l=>l.text).join(' ');
-      result.push({width,height,sheet,note,kind:/\b(GARAGE|OVERHEAD|ROLL[- ]?UP)\b/.test(note)?'Garage door':kind,
+      const marks=typeColumn.filter(l=>near(l.y,y,gap*.5));
+      const mark=marks.length===1?marks[0].text:'';
+      result.push({width,height,sheet,note,mark,kind:/\b(GARAGE|OVERHEAD|ROLL[- ]?UP)\b/.test(note)?'Garage door':kind,
         count:/^\d{1,3}$/.test(row[2]?.text)?+row[2].text:0, assembly:/\b(PANEL|SLIDING|FOLD)\b/.test(note)});
       last=y;
     }
@@ -214,7 +212,8 @@ function readView(paths,lines,title,side,wall,rows,page) {
     if(outer.some(o=>o.x<=f.x && o.right>=f.right && o.y<=f.y && o.top>=f.top && o.end>=f.end))continue;
     if(matchSize(rows,f) || frames.some(g=>inset(f,g)))outer.push(f);
   }
-  const openings=[];
+  const openings=[],evidence=[];
+  const strokes=elevationStrokes(paths,at,scale);
   let skipped=false;
   for(const f of combine(outer.sort((a,b)=>a.y-b.y || a.x-b.x),rows)){
     const size=matchSize(rows,f);
@@ -227,16 +226,12 @@ function readView(paths,lines,title,side,wall,rows,page) {
     // Equal-size types with different operations need a mark. Do not
     // transfer the first style to every matching frame.
     const same=size?rows.filter(r=>matchSize([r],f)):[];
-    const styles=new Set(same.map(r=>readOpeningStyle(kind,r.note)));
-    let style=styles.size===1?[...styles][0]:'';
-    if(sectional&&kind==='Garage door'&&!style&&!same.length)style='Sectional overhead door';
-    const evidence=style&&size?' · Type by size on sheet '+size.sheet:'';
-    row.source=styleReference(style,row.source+evidence);
     try { validateOpening(wall,row,openings); }
     catch { skipped=true; continue; }
+    evidence.push({row,...frameEvidence(f,kind,same,outer,frames,strokes,sectional,wall)});
     openings.push(row);
   }
-  return {openings,skipped,registration:{number:page,side,x:at.x,y:at.y,scale}};
+  return {openings,evidence,skipped,registration:{number:page,side,x:at.x,y:at.y,scale}};
 }
 
 export async function detectOpenings(doc,values) {
@@ -274,6 +269,7 @@ export async function detectOpenings(doc,values) {
     openings.push(...view.openings);
   }
   if(openings.length>200){openings.length=0;notes.push('More than 200 possible openings. Check the elevation sheets manually.');return partial();}
+  resolveElevationStyles([...views.values()].flatMap(view=>view?.evidence||[]),doc.pages,values,sides,front);
   if(skipped)notes.push('Some frame outlines overlap or exceed a wall. Check these elevations manually.');
   if(openings.length)notes.push('Review '+openings.length+' openings estimated from elevations and rounded to ¼ in. Check sizes, offsets and sill heights against the drawings.');
   const scheduled=rows.filter(r=>r.kind==='Window');
