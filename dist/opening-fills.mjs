@@ -7,11 +7,12 @@ function inset([l,r,b,h,k],width){
  const slope=(k-h)*width/(r-l);
  return [l+width,r-width,b+width,h+slope-width,k-slope-width];
 }
-function grid([l,r,b,h,k],cols,rows,draw){
- const dx=(r-l)/cols,dy=(Math.min(h,k)-b)/rows;
+function grid([l,r,b,h,k],cols,rows,draw,topFraction){
+ const dx=(r-l)/cols,height=Math.min(h,k)-b;
+ const dy=topFraction?height*(1-topFraction)/(rows-1):height/rows;
  for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
   const top=x=>i===rows-1?h+(k-h)*x/cols:b+(i+1)*dy;
-  draw([l+j*dx,l+(j+1)*dx,b+i*dy,top(j),top(j+1)],j);
+  draw([l+j*dx,l+(j+1)*dx,b+i*dy,top(j),top(j+1)],j,i);
  }
 }
 
@@ -35,9 +36,32 @@ export function openingDetails(state){
 // Only apply an explicit schedule description to a compatible opening kind.
 // Keep the generic view for hand-drawn openings, including wide solid doors.
 function appearance(kind,description){
- const label=description.toLowerCase().replace(/[-‐‑–—_]+/g,' ').replace(/\s+/g,' ');
+ // A reader decision takes precedence over any free-form evidence that
+ // follows it. In particular, never draw a rejected candidate from a note.
+ const style=/(?:^| · )Style · ([^·]*)/.exec(description);
+ const label=(style?style[1]:description).trim().toLowerCase().replace(/[-‐‑–—_]+/g,' ').replace(/\s+/g,' ');
  if(!label||/\b(?:without|unconfirmed|not a|no glass|no glazing)\b/.test(label))return;
  const count=Number(label.match(/\b([1-9]|1[0-2])\s*(?:panel|lite)s?\b/)?.[1]);
+ if(style){
+  if(label==='review'||(kind==='Window'&&/\bdoor\b/.test(label))||
+     (kind==='Door'&&/\bwindow\b/.test(label)))return;
+  if(kind==='Window'){
+   const layout=/^(?:glazing|sidelight|transom) ([1-9]|1[0-2])[x×]([1-6])(?: top ([1-9]\d?)%)?$/.exec(label);
+   if(layout)return {type:'glass',cols:+layout[1],rows:+layout[2],top:layout[2]!=='1'&&layout[3]?+layout[3]/100:0};
+   if(/^(?:glazing|sidelight|transom) \d/.test(label))return;
+   if(/^(?:casement|awning) window$/.test(label))return {type:'glass',cols:1,rows:1,sash:label};
+  }
+  if(kind==='Door'){
+   const paired=label.startsWith('paired ');
+   if(/^(?:paired )?(?:solid|vision lite) door$/.test(label))
+    return {type:'solid',paired,vision:label.includes('vision')};
+   if(/^(?:paired )?glazed door(?: with midrail)?$/.test(label))
+    return {type:'glass',cols:paired?2:1,rows:label.endsWith('midrail')?2:1,entry:true};
+   if(label==='paired french door')return {type:'glass',cols:2,rows:1,french:true,paired};
+  }
+  if(kind==='Garage door'&&/^(?:sectional overhead|roll up) door$/.test(label))
+   return {type:'horizontal',roll:label==='roll up door'};
+ }
  if(kind==='Door'||kind==='Window'){
   if(kind==='Door'&&/\b(?:solid|flush)\b/.test(label))return {type:/\bpivot\b/.test(label)?'pivot':'solid'};
   const glazed=kind==='Window'||/\b(?:glazed|glass|patio|slider)\b/.test(label);
@@ -72,8 +96,7 @@ export function openingFills(wall,opening,outward=1,description=''){
  }
  function face(color,points){facets.push({color,points});}
  function plate(q,depth,color){face(color,corners(q).map(p=>point(p,depth)));}
- function border(q,size,front,back,light,dark=light){
-  const inner=inset(q,size);
+ function border(q,size,front,back,light,dark=light,inner=inset(q,size)){
   const a=corners(q).map(p=>point(p,front)),b=corners(inner).map(p=>point(p,back));
   for(let i=0;i<4;i++){
    const j=(i+1)%4;
@@ -118,16 +141,27 @@ export function openingFills(wall,opening,outward=1,description=''){
    face(i<6?'#ffe6a8':'#d4a55e',[a,b,pole]);
   }
  }
+ function glaze(pane,depth){
+  facets.push({color:glassColors.sill,glass:true,points:corners(pane).map(p=>point(p,depth))});
+ }
  if(spec?.type==='glass'){
-  const {cols,rows,slider,french}=spec;
-  const bar=Math.min(french ? .26 : slider ? .14 : .065,(inner[1]-inner[0])/(cols*6),(low-2*trim)/(rows*6));
-  grid(inner,cols,rows,(cell,col)=>{
+  const {cols,rows,slider,french,entry,top}=spec;
+  const height=low-2*trim,short=top?height*Math.min(top,(1-top)/(rows-1)):height/rows;
+  const bar=Math.min(french ? .26 : entry ? .18 : slider ? .14 : spec.sash ? .12 : .065,(inner[1]-inner[0])/(cols*6),short/6);
+  grid(inner,cols,rows,(cell,col,row)=>{
    const sash=border(cell,bar,recess,recess,'#e2eceb');
    const pane=border(sash,bar*.45,recess,recess-bar*.42,'#86a4af','#365463');
-   facets.push({color:glassColors.sill,glass:true,points:corners(pane).map(p=>point(p,recess-bar*.42))});
+   glaze(pane,recess-bar*.42);
    if(slider&&col===cols-1)pull(cell[1]-bar/2,bar*.66,Math.min(.68,low*.18),'#172f3c');
-   if(french&&col===0)knob(cell[0]+bar/2,bar);
-  });
+   const latch=col===0?cell[1]-bar/2:cell[0]+bar/2;
+   if(french&&spec.paired)knob(latch,bar);
+   else if(french&&col===0)knob(cell[0]+bar/2,bar);
+   if((entry&&!row)||spec.sash==='casement window')pull(latch,bar*.62,Math.min(entry?1.4:.4,low*.18),'#172f3c');
+   if(spec.sash==='awning window'){
+    const x=(cell[0]+cell[1])/2,y=cell[2]+bar*.7;
+    plate([x-bar,x+bar,cell[2]+bar*.3,y,y],recess+bar*.15,'#172f3c');
+   }
+  },top);
  }else if(spec?.type==='pivot'||spec?.type==='solid'){
   const stile=Math.min(.28,w*.12,low*.08);
   if(spec.type==='pivot'){
@@ -136,6 +170,20 @@ export function openingFills(wall,opening,outward=1,description=''){
    const strips=Math.min(72,Math.ceil(w*6));
    grid(inner,strips,1,(cell,i)=>plate(cell,recess,shades[i%shades.length]));
    pull(inner[0]+stile*.75,stile*.44,Math.min(2.6,low*.48),'#203443');
+  }else if(spec.vision||spec.paired){
+   grid(inner,spec.paired?2:1,1,(leaf,i)=>{
+    const edge=Math.min(stile,(leaf[1]-leaf[0])*.12);
+    const panel=border(leaf,edge,recess,recess,'#2f5661');
+    if(spec.vision){
+     // Form a real opening in the leaf so even the SVG painter sees the lite.
+     const [l,r,b,h,k]=panel,span=r-l,rise=Math.min(h,k)-b;
+     const x=i?l+span*.26:r-span*.26,y=b+rise*.9;
+     const lite=[x-span*.11,x+span*.11,b+rise*.5,y,y];
+     border(panel,0,recess,recess,'#315863','#315863',lite);
+     glaze(border(lite,edge*.25,recess,recess-trim*.28,'#86a4af','#365463'),recess-trim*.28);
+    }else plate(panel,recess,'#315863');
+    knob(i?leaf[0]+edge/2:leaf[1]-edge/2,edge);
+   });
   }else{
    const panel=border(inner,stile,recess,recess,'#2f5661');
    const center=border(panel,stile*.19,recess,recess-trim*.28,'#6b8d94','#13303c');
@@ -156,6 +204,14 @@ export function openingFills(wall,opening,outward=1,description=''){
      .map(p=>point(p,recess-bar)));
    }
    band(0,.35,'#39637b');band(.35,.43,'#9bc7d8');band(.43,1,'#699ab6');
+  });
+ }else if(spec?.type==='horizontal'){
+  // Depict the documented seam direction. Course spacing is illustrative.
+  const rows=Math.min(spec.roll?48:16,Math.max(2,Math.round(low/(spec.roll ? .36 : 2))));
+  const lip=Math.min(spec.roll ? .025 : .045,trim*.3,low/(rows*5));
+  grid(inner,1,rows,section=>{
+   const rail=border(section,lip,recess,recess+lip,'#334e58','#c6d4d6');
+   plate(rail,recess+lip,'#819aa1');
   });
  }else if(kind==='Garage door'){
   // Tall scheduled sectional doors use deeper courses in the elevation view.

@@ -1,9 +1,10 @@
+import {readOpeningStyle} from './opening-styles.mjs';
 // Match nominal sizes in a commercial door schedule to installed exterior
 // openings. A room number or a width by itself is not an opening.
 const inch = value => Math.round(value * 12) / 12;
 const near = (a,b,t) => Math.abs(a-b) <= t;
 const size = /^(PR\.?|PAIR)?\s*(\d{1,2})['′]\s*-?\s*(\d\d?)["″]\s*[x×]\s*(\d{1,2})['′]\s*-?\s*(\d\d?)["″]$/i;
-function schedule(pages) {
+function schedule(pages,types) {
   const rows = new Map();
   for(const page of pages) {
     if(!page.lines.some(l=>/\bDOOR SCHEDULE\b/i.test(l.text)) ||
@@ -29,7 +30,28 @@ function schedule(pages) {
       if(wi>=12||hi>=12||width<2||width>60||height<5||height>60)continue;
       const mark=label.toUpperCase(),kind=overhead?'Garage door':'Door';
       if(rows.has(mark))rows.set(mark,null); // Duplicate marks require review.
-      else rows.set(mark,{mark,width,height,kind,pair:!!pair,page:page.number});
+      else {
+        // Door leaf, glass, and frame are distinct columns. Never apply a
+        // frame's glass specification to a solid door or use a fixed type code.
+        const cells=row.slice(idx+1).map(l=>l.text.trim().toUpperCase());
+        const type=cells[0],leaf=types?.doors.get(type);
+        const material=cells.slice(1,3).join(' ');
+        const hasGlass=/\b(?:TEMP|TEMPERED|GLASS|GLAZED|GL|IGU)\b/.test(material);
+        const noGlass=/^(?:HM|H\.M\.|WD|STL|WOOD|STEEL|ALUM)\s+[-–]$/.test(material);
+        const frame=cells[hasGlass&&/\s/.test(cells[1])?2:3];
+        const design=types?.frames.get(frame);
+        let style=readOpeningStyle(kind,remarks,!!pair);
+        if(leaf){
+          let drawn=leaf.style;
+          if(drawn==='blank')drawn=noGlass?'Solid door':'';
+          if(drawn&&pair&&kind==='Door')drawn='Paired '+drawn.toLowerCase();
+          if(drawn&&((kind==='Garage door')!==/overhead/i.test(drawn)||noGlass&&/glazed|lite/i.test(drawn)))style='Review';
+          else if(drawn&&style&&drawn!==style&&drawn!==style+' with midrail')style='Review';
+          else if(drawn)style=drawn;
+        }
+        const evidence='Schedule sheet '+page.number+(leaf?' · Type '+type+' on sheet '+leaf.sheet:'');
+        rows.set(mark,{mark,width,height,kind,pair:!!pair,page:page.number,style,evidence,design});
+      }
     }
   }
   return [...rows.values()].filter(Boolean);
@@ -37,8 +59,9 @@ function schedule(pages) {
 
 // On a partial first-floor plan use opposing grid bubbles to find the
 // eastmost grid and recover the scale from the known office depth.
-function partialFrame(page,env) {
-  if(!page.lines.some(l=>/\b(?:FIRST|1ST|GROUND) FLOOR PLAN\b/i.test(l.text)))return;
+export function partialFrame(page,env,upper=false) {
+  const title=upper?/\b(?:SECOND|2ND) FLOOR PLAN\b/i:/\b(?:FIRST|1ST|GROUND) FLOOR PLAN\b/i;
+  if(!page.lines.some(l=>title.test(l.text)))return;
   const labels=page.lines.filter(l=>l.axis==='x'&&/^[A-Z0-9]$/.test(l.text));
   if(!labels.length||labels.length>500)return;
   const maxHeight=Math.max(...labels.map(g=>g.height));
@@ -145,10 +168,10 @@ function dimensionBank(wall,placed,lines,frame){
   bank.forEach((door,i)=>door.start=starts[i]);
 }
 
-export async function readMetalDoors(doc,env) {
+export async function readMetalDoors(doc,env,types) {
   const {frame,sheets,width,depth,shop,officeDepth}=env;
   const floor=doc.pages.find(p=>p.number===sheets.floor);
-  const scheduleRows=schedule(doc.pages);
+  const scheduleRows=schedule(doc.pages,types);
   if(!floor||!scheduleRows.length||scheduleRows.length>400)return [];
   const pages=[{page:floor,registration:frame}];
   for(const page of doc.pages)if(page!==floor){
@@ -181,7 +204,7 @@ export async function readMetalDoors(doc,env) {
         const start=trace(wall,row,station,floor.lines,frame,shop);
         if(start==null||matches.some(m=>m.side===side&&m.start===start))continue;
         const {width,height,kind,mark}=row;
-        matches.push({side,start,width,height,kind,sill:0,mark});
+        matches.push({side,start,width,height,kind,sill:0,mark,style:row.style,evidence:row.evidence,design:row.design});
       }
     }
     if(matches.length===1&&!placed.some(p=>p.side===matches[0].side&&

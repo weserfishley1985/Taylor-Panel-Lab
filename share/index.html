@@ -2873,7 +2873,9 @@ function render(){
    const n=state.wallFinishes?.length||0;
    const materials=n?'<span>Masonry excluded on '+n+' wall section'+(n===1?'':'s')+'</span>':'';
    const fit=ref.notes.find(s=>s.includes('wall sections fitted ·')||s.startsWith('Canopies · '));
-   result.innerHTML='<strong>'+esc(summary)+'</strong><span>'+esc(measurements||'')+'</span>'+(fit?'<span>'+esc(fit)+'</span>':'')+materials+esc(warning||'')+'<span>Review drawing references →</span>';
+   const {total,checks}=openingStyles(ref);
+   const styles=total?'<span>Opening styles · '+(total-checks.length)+' matched'+(checks.length?' · '+checks.length+' to check':'')+'</span>':'';
+   result.innerHTML='<strong>'+esc(summary)+'</strong><span>'+esc(measurements||'')+'</span>'+(fit?'<span>'+esc(fit)+'</span>':'')+materials+styles+esc(warning||'')+'<span>Review drawing references →</span>';
   }
  }
  summary=summarize(state.faces,state.origin,state.settings);shapes.clearLayers();handles.clearLayers();drawDraft();
@@ -3304,6 +3306,36 @@ function hookDepthForm(form,part){
   }
  };
 }
+function openingStyles(ref){
+ const groups=new Map(),checks=[],totalAtImport=ref.openings||[];
+ let total=0;
+ for(const row of totalAtImport){
+  const match=/^Style · ([^·]+) · /.exec(row.detail);
+  if(!match)continue;
+  total++;
+  const name=match[1];
+  if(name==='Review'||row.detail.includes(' · Check ')){checks.push(row);continue;}
+  const readable=name.replace(/(\d+)x(\d+)(?: top (\d+)%)?$/,(_,c,r,p)=>
+   '· '+c+' across × '+r+' high'+(p?' · upper row '+p+'%':''));
+  groups.set(readable,(groups.get(readable)||0)+1);
+ }
+ return {total,checks,groups};
+}
+function styleReview(ref){
+ const {total,checks,groups}=openingStyles(ref);
+ if(!total)return '';
+ const warning=checks.length?' · '+checks.length+' to check':'';
+ const summary=[...groups].map(([label,n])=>'<li>'+esc(label)+' <strong>('+n+')</strong></li>').join('');
+ const items=checks.map(row=>{
+  const [ref,reason]=row.detail.split(' · Check ');
+  const location=ref.replace(/^Style · Review · /,'Style unclear · ').replace(/^Style · /,'').replace(/ · (North|South|East|West)-Window-\d+ · [\d.]+ ft from (?:north|west) datum/,'');
+  return '<li style="margin-bottom:.6em">'+(reason?'<strong style="color:#ffd384">Check '+esc(reason)+'</strong><br>':'')+esc(location)+'</li>';
+ }).join('');
+ return '<details class="style-review" style="margin:.65em 0;border:1px solid #335b72;border-radius:10px;padding:.4em .85em"><summary style="cursor:pointer;line-height:1.5;padding:.5em 0;color:#71dbf9;font-weight:700">Window and door styles at import'+warning+'</summary>'+
+  (items?'<p><strong>Check against the drawings</strong></p><ul>'+items+'</ul>':'')+
+  (summary?'<p><strong>Matched styles and pane layouts</strong></p><ul style="columns:18em;column-gap:2em">'+summary+'</ul>':'')+
+  '<p>Pane layouts show visible divisions. They do not establish how a window opens. Confirm unclear styles and hardware with the supplier.</p></details>';
+}
 drawingReferences.onclick = () => {
  const parts = (state.building?.parts || []).filter(part => part.planSource);
  if (!parts.length) return toast('Import a plan to see its sheet references.');
@@ -3323,7 +3355,7 @@ drawingReferences.onclick = () => {
   }).join('');
   const list=notes=>'<ul>'+notes.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>';
   const index=ref.notes.findIndex(note=>note.startsWith('Overhangs at import'));
-  return '<h3>'+esc(part.name)+'</h3><p>'+esc(ref.file)+'</p>'+depthEditor(part)+
+  return '<h3>'+esc(part.name)+'</h3><p>'+esc(ref.file)+'</p>'+depthEditor(part)+styleReview(ref)+
    (inferred.length?'<details open><summary>Check '+inferred.length+' inferred opening heights</summary><ul>'+inferred.join('')+'</ul></details>':'')+
    (scheduled.length?'<details open><summary>'+scheduled.length+' opening heights from the schedule at import</summary><ul>'+scheduled.join('')+'</ul></details>':'')+
    list(index<0?ref.notes:ref.notes.slice(0,index))+
@@ -3877,12 +3909,13 @@ async function readMetalEnvelope(doc){
 return {readMetalEnvelope};
 };
 factories["metal-doors"]=function(){
+const {readOpeningStyle}=use("opening-styles");
 // Match nominal sizes in a commercial door schedule to installed exterior
 // openings. A room number or a width by itself is not an opening.
 const inch = value => Math.round(value * 12) / 12;
 const near = (a,b,t) => Math.abs(a-b) <= t;
 const size = /^(PR\.?|PAIR)?\s*(\d{1,2})['′]\s*-?\s*(\d\d?)["″]\s*[x×]\s*(\d{1,2})['′]\s*-?\s*(\d\d?)["″]$/i;
-function schedule(pages) {
+function schedule(pages,types) {
   const rows = new Map();
   for(const page of pages) {
     if(!page.lines.some(l=>/\bDOOR SCHEDULE\b/i.test(l.text)) ||
@@ -3908,7 +3941,28 @@ function schedule(pages) {
       if(wi>=12||hi>=12||width<2||width>60||height<5||height>60)continue;
       const mark=label.toUpperCase(),kind=overhead?'Garage door':'Door';
       if(rows.has(mark))rows.set(mark,null); // Duplicate marks require review.
-      else rows.set(mark,{mark,width,height,kind,pair:!!pair,page:page.number});
+      else {
+        // Door leaf, glass, and frame are distinct columns. Never apply a
+        // frame's glass specification to a solid door or use a fixed type code.
+        const cells=row.slice(idx+1).map(l=>l.text.trim().toUpperCase());
+        const type=cells[0],leaf=types?.doors.get(type);
+        const material=cells.slice(1,3).join(' ');
+        const hasGlass=/\b(?:TEMP|TEMPERED|GLASS|GLAZED|GL|IGU)\b/.test(material);
+        const noGlass=/^(?:HM|H\.M\.|WD|STL|WOOD|STEEL|ALUM)\s+[-–]$/.test(material);
+        const frame=cells[hasGlass&&/\s/.test(cells[1])?2:3];
+        const design=types?.frames.get(frame);
+        let style=readOpeningStyle(kind,remarks,!!pair);
+        if(leaf){
+          let drawn=leaf.style;
+          if(drawn==='blank')drawn=noGlass?'Solid door':'';
+          if(drawn&&pair&&kind==='Door')drawn='Paired '+drawn.toLowerCase();
+          if(drawn&&((kind==='Garage door')!==/overhead/i.test(drawn)||noGlass&&/glazed|lite/i.test(drawn)))style='Review';
+          else if(drawn&&style&&drawn!==style&&drawn!==style+' with midrail')style='Review';
+          else if(drawn)style=drawn;
+        }
+        const evidence='Schedule sheet '+page.number+(leaf?' · Type '+type+' on sheet '+leaf.sheet:'');
+        rows.set(mark,{mark,width,height,kind,pair:!!pair,page:page.number,style,evidence,design});
+      }
     }
   }
   return [...rows.values()].filter(Boolean);
@@ -3916,8 +3970,9 @@ function schedule(pages) {
 
 // On a partial first-floor plan use opposing grid bubbles to find the
 // eastmost grid and recover the scale from the known office depth.
-function partialFrame(page,env) {
-  if(!page.lines.some(l=>/\b(?:FIRST|1ST|GROUND) FLOOR PLAN\b/i.test(l.text)))return;
+function partialFrame(page,env,upper=false) {
+  const title=upper?/\b(?:SECOND|2ND) FLOOR PLAN\b/i:/\b(?:FIRST|1ST|GROUND) FLOOR PLAN\b/i;
+  if(!page.lines.some(l=>title.test(l.text)))return;
   const labels=page.lines.filter(l=>l.axis==='x'&&/^[A-Z0-9]$/.test(l.text));
   if(!labels.length||labels.length>500)return;
   const maxHeight=Math.max(...labels.map(g=>g.height));
@@ -4024,10 +4079,10 @@ function dimensionBank(wall,placed,lines,frame){
   bank.forEach((door,i)=>door.start=starts[i]);
 }
 
-async function readMetalDoors(doc,env) {
+async function readMetalDoors(doc,env,types) {
   const {frame,sheets,width,depth,shop,officeDepth}=env;
   const floor=doc.pages.find(p=>p.number===sheets.floor);
-  const scheduleRows=schedule(doc.pages);
+  const scheduleRows=schedule(doc.pages,types);
   if(!floor||!scheduleRows.length||scheduleRows.length>400)return [];
   const pages=[{page:floor,registration:frame}];
   for(const page of doc.pages)if(page!==floor){
@@ -4060,7 +4115,7 @@ async function readMetalDoors(doc,env) {
         const start=trace(wall,row,station,floor.lines,frame,shop);
         if(start==null||matches.some(m=>m.side===side&&m.start===start))continue;
         const {width,height,kind,mark}=row;
-        matches.push({side,start,width,height,kind,sill:0,mark});
+        matches.push({side,start,width,height,kind,sill:0,mark,style:row.style,evidence:row.evidence,design:row.design});
       }
     }
     if(matches.length===1&&!placed.some(p=>p.side===matches[0].side&&
@@ -4073,9 +4128,11 @@ async function readMetalDoors(doc,env) {
   return placed;
 }
 
-return {readMetalDoors};
+return {partialFrame,readMetalDoors};
 };
 factories["metal-windows"]=function(){
+const {paneStyle}=use("opening-styles");
+const {partialFrame}=use("metal-doors");
 // Elevations plotted from CAD storefronts use a pair of opposing filled
 // triangles for each pane. Work in the printed coordinate system and fit the
 // whole elevation to the plan before measuring individual pieces of glass.
@@ -4158,7 +4215,7 @@ function assemblies(view,ink,limit){
   const l=Math.min(...group.map(g=>g.l))-frame,r=Math.max(...group.map(g=>g.r))+frame;
   const sill=Math.min(...group.map(g=>g.sill))-frame;
   const head=Math.max(...group.map(g=>g.head))+frame;
-  return {l:x+l*scale/12,r:x+r*scale/12,start:reverse?inch(span-r/12):l/12,
+  return {group,l:x+l*scale/12,r:x+r*scale/12,start:reverse?inch(span-r/12):l/12,
    width:(r-l)/12,head:head/12,sill:sill<=frame?0:sill/12};
  });
 }
@@ -4191,11 +4248,32 @@ function woodHatch(ink,frame,lower,upper){
  return rows.size>=4;
 }
 
-async function readMetalWindows(doc,env,doors){
+// Cross-check a plan tag only if its station and storey can be registered
+// independently. A disagreement is a review item, never a resizing rule.
+function planMarks(pages,env,types){
+ const marks=[];
+ if(!types?.windows.size)return marks;
+ for(const page of pages){
+  const upper=page.lines.some(l=>/\b(?:SECOND|2ND) FLOOR PLAN\b/i.test(l.text));
+  const f=partialFrame(page,env,upper);
+  if(!f)continue;
+  for(const l of page.lines){
+   const type=types.windows.get(l.text);
+   if(!type||l.axis!=='x')continue;
+   const x=((l.x+l.right)/2-f.x)/f.scale,y=(l.y-l.height*.4-f.y)/f.scale;
+   for(const [side,across,at] of [['North',y,x],['South',env.officeDepth-y,x],['East',env.width-x,y]]){
+    if(Math.abs(across)<=4)marks.push({side,at,upper,type,mark:l.text,page:page.number});
+   }
+   if(marks.length>1000)return [];
+  }
+ }
+ return marks;
+}
+async function readMetalWindows(doc,env,doors,types){
  const page=doc.pages.find(p=>p.number===env.sheets.elevation);
  if(!page)return [];
  const ink=linework(await doc.paths(page.number));
- const schedule=windowSchedule(doc.pages);
+ const schedule=windowSchedule(doc.pages),marks=planMarks(doc.pages,env,types);
  const wood=page.lines.some(l=>/\b(?:WOOD (?:SIDING|INFILL)|T\s*&\s*G\s+WOOD)\b/i.test(l.text));
  const result=[];
  let estimated=0,mismatch=0;
@@ -4205,9 +4283,9 @@ async function readMetalWindows(doc,env,doors){
   const items=assemblies(frame,ink,Math.max(env.peak,env.parapet)+1);
   const facade=doors.filter(d=>d.side===side);
   const openings=[];
-  const add=(start,width,sill,head,kind='Window')=>{
+  const add=(start,width,sill,head,kind='Window',style,evidence='')=>{
    if(width<=0||head<=sill||start<0||start+width>span+.01)return;
-   result.push({side,start,width,sill,height:inch(head-sill),kind,mark:side+'-'+kind+'-'+(result.length+1)});
+   result.push({side,start,width,sill,height:inch(head-sill),kind,style,evidence:'Elevation sheet '+page.number+evidence,mark:side+'-'+kind+'-'+(result.length+1)});
   };
   for(const item of items){
    const {start,width,sill,head}=item,end=start+width;
@@ -4220,13 +4298,39 @@ async function readMetalWindows(doc,env,doors){
     if(head<=door.height||door.kind!=='Door'||start>door.start+.08||end<door.start+door.width-.08)continue;
     const left=door.start-start,right=end-(door.start+door.width);
     const lights=(left>.5||right>.5)&&sill===0;
-    if(lights&&left>.5)add(start,inch(left),0,head);
-    if(lights&&right>.5)add(door.start+door.width,inch(right),0,head);
-    add(lights?door.start:start,lights?door.width:width,door.height,head);
+    const split=(at,w,base,name)=>{
+     const panes=item.group.filter(p=>{
+      const x=(p.l+p.r)/24,station=frame.reverse?span-x:x;
+      return station>at&&station<at+w&&p.sill>=base*12-1;
+     });
+     const style=paneStyle(panes,name);
+     let note=' · Entrance '+door.mark;
+     if(name==='Transom'&&door.design){
+      const row=item.group.filter(p=>p.sill>=base*12-1);
+      if(row.length!==door.design.count)note+=' · Check transom divisions. Sheet '+page.number+' shows '+row.length+' and frame sheet '+door.design.sheet+' shows '+door.design.count;
+     }
+     add(at,w,base,head,'Window',style,note);
+    };
+    if(lights&&left>.5)split(start,inch(left),0,'Sidelight');
+    if(lights&&right>.5)split(door.start+door.width,inch(right),0,'Sidelight');
+    split(lights?door.start:start,lights?door.width:width,door.height,'Transom');
    }else{
     if(!schedule.width.has(width)||!schedule.vertical.has(inch(head-sill))||
      (sill&&!schedule.vertical.has(sill)))estimated++;
-    add(start,width,sill,head);
+    let note='';
+    const candidates=marks.filter(m=>m.side===side&&Math.abs(start+width/2-m.at)<.65&&
+      (m.upper?sill>0&&items.some(v=>Math.abs(v.start+v.width/2-m.at)<.65&&v.head<sill):sill<env.parapet/2));
+    if(candidates.length===1){
+     const m=candidates[0];
+     note=' · Mark '+m.mark+' on sheet '+m.page;
+     if(Math.abs(m.type.width-width)>1/12){
+      const below=facade.find(o=>Math.abs(o.start+o.width/2-start-width/2)<.5&&o.height<sill);
+      if(below)note+=' · Above '+below.mark;
+      const size=n=>Math.floor(n)+'′'+(Math.round(n*12)%12?Math.round(n*12)%12+'″':'');
+      note+=' · Check width. Elevation shows '+size(width)+' and type sheet '+m.type.sheet+' shows '+size(m.type.width);
+     }
+    }
+    add(start,width,sill,head,'Window',paneStyle(item.group),note);
    }
    openings.push(item);
   }
@@ -4251,6 +4355,8 @@ async function readMetalWindows(doc,env,doors){
 return {readMetalWindows};
 };
 factories["metal-building"]=function(){
+const {typeDrawings}=use("type-drawings");
+const {styleReference}=use("opening-styles");
 // Mixed warehouse/office sets. Measurements come from the drawing reader.
 // The installed panel choices are editable estimating defaults, not dimensions
 // inferred from the name of the PDF or from the architectural notes.
@@ -4443,9 +4549,10 @@ async function readMetalDraft(doc,filename,step=()=>{}){
  const floor=doc.pages.find(p=>p.number===sheets.floor);
  const {name,address}=titleBlock(floor,filename);
  step('Matching scheduled doors to exterior wall symbols…');
- const doors=await readMetalDoors(doc,env);
+ const types=await typeDrawings(doc);
+ const doors=await readMetalDoors(doc,env,types);
  step('Measuring windows, storefronts and wood infill from elevations…');
- const glazing=await readMetalWindows(doc,env,doors);
+ const glazing=await readMetalWindows(doc,env,doors,types);
  const review={width,depth,name,address,wallHeight:parapet,roof:'mixed',metal:env,
   automatic:true,newProject:true,fileName:filename,notes:[],openings:[]};
  const draft=buildMetalProject(createProjectState(),review);
@@ -4457,6 +4564,7 @@ async function readMetalDraft(doc,filename,step=()=>{}){
   const wall=walls[row.edge];
   try{validateOpening(wall,row,placed);}
   catch{skipped.push(text(raw.mark));continue;}
+  if(row.kind!=='Infill')row.source=styleReference(raw.style,row.source+' · '+raw.evidence);
   placed.push({...row,wallId:wall.id});review.openings.push(row);
  }
  step('Checking roof levels, siding profiles and metal exclusions…');
@@ -6143,6 +6251,7 @@ return {analyzeDwg};
 
 
 factories["auto-building"]=function(){
+const {styleReference}=use("opening-styles");
 // This path accepts only displayed sheets. No model attachments, project
 // identifiers, saved geometry, file hashes or network services are consulted.
 const {analyzeDwg}=use("dwg-geometry");
@@ -6187,6 +6296,7 @@ function checkOpenings(shell,candidates,issues){
     try{validateOpening(wall,opening,placed);}
     catch{rejected++;continue;}
     if(rows.length===200){rejected++;continue;}
+    if(!row.source?.startsWith('Style · '))row.source=styleReference('',row.source);
     placed.push(opening);rows.push(row);
   }
   if(incomplete)issues.push(incomplete+' opening labels had incomplete positions or sizes. Check the elevations.');
@@ -7005,6 +7115,7 @@ async function readWallFinishes(doc,state,views=[],front='South'){
 return {readWallFinishes};
 };
 factories["auto-openings"]=function(){
+const {readOpeningStyle,styleReference}=use("opening-styles");
 const {drawingScale, linesOn}=use("cad-measurements");
 const {validateOpening}=use("walls");
 
@@ -7025,7 +7136,7 @@ function elevation(line,front) {
 
 // A schedule can identify a single assembly drawn as multiple adjacent
 // leaves. It never supplies positions, nor does a quantity create a frame.
-function scheduleRows(lines) {
+function scheduleRows(lines,sheet) {
   const result=[];
   const headers=lines.filter(l=>/^(DOOR|WINDOW) SCHEDULE$/.test(l.text));
   for(const title of headers.slice(0,8)){
@@ -7052,7 +7163,7 @@ function scheduleRows(lines) {
       const width=feet(row[0]?.text),height=feet(row[1]?.text);
       if(!width || !height || !near(row[0].x,header.x,2*gap) || row[1].x>heightColumn.right+gap)continue;
       const note=row.slice(2).map(l=>l.text).join(' ');
-      result.push({width,height,kind:/\b(GARAGE|OVERHEAD|ROLL[- ]?UP)\b/.test(note)?'Garage door':kind,
+      result.push({width,height,sheet,note,kind:/\b(GARAGE|OVERHEAD|ROLL[- ]?UP)\b/.test(note)?'Garage door':kind,
         count:/^\d{1,3}$/.test(row[2]?.text)?+row[2].text:0, assembly:/\b(PANEL|SLIDING|FOLD)\b/.test(note)});
       last=y;
     }
@@ -7230,6 +7341,14 @@ function readView(paths,lines,title,side,wall,rows,page) {
     const row={side,kind,offset:f.x,width:f.width,sill:f.y,height:f.height,
       ...(f.height!==f.endHeight?{endHeight:f.endHeight}:{}),
       source:'Sheet '+page+' · '+title.text+' · scaled frame'+(size?', within ½ in of schedule size':'')};
+    // Equal-size types with different operations need a mark. Do not
+    // transfer the first style to every matching frame.
+    const same=size?rows.filter(r=>matchSize([r],f)):[];
+    const styles=new Set(same.map(r=>readOpeningStyle(kind,r.note)));
+    let style=styles.size===1?[...styles][0]:'';
+    if(sectional&&kind==='Garage door'&&!style&&!same.length)style='Sectional overhead door';
+    const evidence=style&&size?' · Type by size on sheet '+size.sheet:'';
+    row.source=styleReference(style,row.source+evidence);
     try { validateOpening(wall,row,openings); }
     catch { skipped=true; continue; }
     openings.push(row);
@@ -7247,7 +7366,7 @@ async function detectOpenings(doc,values) {
     (['gable','shed'].includes(roofType) && !(Number.isFinite(values.pitch) && values.pitch>0)))return partial();
   const front=sides.includes(values.frontSide)?values.frontSide:'South';
   const sheets=doc.pages.map(page=>({number:page.number,lines:linesOn(page).filter(l=>l.axis==='x')}));
-  const rows=sheets.flatMap(sheet=>scheduleRows(sheet.lines));
+  const rows=sheets.flatMap(sheet=>scheduleRows(sheet.lines,sheet.number));
   if(rows.length>500){notes.push('Too many schedule entries to match to one building. Check openings manually.');return partial();}
   let count=0;
   for(const {number,lines} of sheets){
@@ -9827,6 +9946,7 @@ const masonryTile={width:96,height:48,mortar:'#816D5A',blocks};
 return {masonryTile};
 };
 factories["network-building"]=function(){
+const {styleReference}=use("opening-styles");
 const {readWallFinishes}=use("auto-finishes");
 const {readSteppedWalls}=use("stepped-walls");
 const {readSteppedOpenings}=use("stepped-openings");
@@ -9930,7 +10050,7 @@ async function readNetworkDraft(doc,filename,step){
    if(!wall)throw Error('wall');
    validateOpening(wall,row,placed);
    placed.push({...row,wallId:wall.id});
-   review.openings.push(row);
+   review.openings.push({...row,source:styleReference(row.style,row.source)});
   }catch{skipped.push(row.source);}
  }
  step('Matching stone, brick and siding to the exterior elevations…');
@@ -9959,6 +10079,213 @@ async function readNetworkDraft(doc,filename,step){
 
 return {buildNetworkProject,readNetworkDraft};
 };
+factories["opening-styles"]=function(){
+// Styles are display evidence only. Never place an opening or change its
+// dimensions from a style, a schedule quantity or a type key alone.
+function styleReference(label,source){
+ return ('Style · '+(label||'Review')+' · '+(source||'Check opening type')).slice(0,240);
+}
+
+function readOpeningStyle(kind,description,pair=false){
+ const s=String(description||'').slice(0,900).toLowerCase().replace(/[‐‑–—_-]/g,' ').replace(/\s+/g,' ').trim();
+ if(!s)return '';
+ if(/\b(?:unconfirmed|not|without|omit|deleted|existing to remove|tbd|alternate|optional|typical detail|verify type)\b/.test(s))return 'Review';
+ const paired=pair||/\b(?:pair(?:ed)?|dbl|pr|double (?:door|leaf|french))\b/.test(s);
+ const leaves=paired?'Paired ':'';
+ const panels=s.match(/\b(\d{1,3}|two|three|four|five|six)\s*(?:panel|lite|leaf|leaves)s?\b/);
+ const count=panels&&(+panels[1]||['','','two','three','four','five','six'].indexOf(panels[1]));
+ if(panels&&!(count>=1&&count<=12))return 'Review';
+ const candidates=new Set();
+ const add=(ok,style)=>{if(ok)candidates.add(style);};
+ const slide=/\b(?:slider|sliding|glider|xo|ox|xox|oxxo|sgd)\b/.test(s);
+ const fold=/\b(?:bi ?fold(?:ing)?|folding|multi ?fold)\b/.test(s);
+ const noGlass=/\b(?:no (?:glass|glazing|lites?)|unglazed)\b/.test(s);
+ const glass=/\b(?:glass|glazed|patio|sgd|storefront|full lite)\b/.test(s)&&!noGlass;
+ const movable=kind==='Window'||(kind==='Door'&&glass&&!/\b(?:barn|pocket|rolling|shutter|garage|closet)\b/.test(s));
+ const n=count||s.match(/\b(?:xo|ox|xox|oxxo)\b/)?.[0].length;
+ const movement=(n?n+'-panel ':'')+(kind==='Door'?'glass ':'');
+ add(movable&&slide,movement+'sliding '+kind.toLowerCase());
+ add(movable&&fold,movement+'bi-fold '+kind.toLowerCase());
+ if(kind==='Garage door'){
+  add(/\b(?:sectional|sectioned)\b/.test(s),'Sectional overhead door');
+  add(/\b(?:roll ?up|coiling|rolling (?:steel|sheet|door|shutter))\b/.test(s),'Roll-up door');
+ }else if(kind==='Door'){
+  const french=/\bfrench\b/.test(s),pivot=/\bpivot\b/.test(s);
+  const vision=/\b(?:vision (?:lite|light|panel|glass)|narrow (?:lite|light))\b/.test(s);
+  const solid=/\b(?:flush|solid)\b/.test(s)||noGlass;
+  const door=name=>paired?leaves+name:name.charAt(0).toUpperCase()+name.slice(1);
+  add(french,door('french door').replace(/french/,'French'));
+  add(pivot&&solid,'Solid pivot door');
+  add(vision,door('vision lite door'));
+  if(!slide&&!fold&&!french&&!pivot&&!vision){
+   add(solid,door('solid door'));
+   add(glass&&!/\b(?:frame only|sidelight|transom|glass type)\b/.test(s),door('glazed door')+(/\bmid ?rail\b/.test(s)?' with midrail':''));
+  }else if((noGlass&&(french||vision||slide||fold))||(pivot&&glass))return 'Review';
+ }else if(kind==='Window'){
+  add(/\b(?:single ?hung|sh)\b/.test(s),'Single-hung window');
+  add(/\b(?:double ?hung|dh)\b/.test(s),'Double-hung window');
+  add(/\b(?:casement|csmt)\b/.test(s),'Casement window');
+  add(/\b(?:awning|awn)\b/.test(s),'Awning window');
+  add(/\b(?:fixed|fx|picture(?: window)?)\b/.test(s),(count?count+'-lite ':'')+'Fixed window');
+  if(!candidates.size){
+   add(/\btransom\b/.test(s),'Transom '+(count||1)+'x1');
+   add(/\bsidelight\b/.test(s),'Sidelight '+(count||1)+'x1');
+   add(/\bclerestory\b/.test(s),'Clerestory window');
+  }
+ }
+ return candidates.size>1?'Review':[...candidates][0]||'';
+}
+
+// Reassemble text cells on a shared baseline. Stop at the next opening
+// mark or an unrelated table. These rows can supply style but no location.
+function tableStyles(pages){
+ const styles=new Map();
+ for(const {number,lines} of pages){
+  if(!lines?.some(l=>/\b(?:door|window|opening)s?(?: and (?:door|window)s?)? schedule\b/i.test(l.text)))continue;
+  const cells=lines.filter(l=>l.axis!=='y'&&Number.isFinite(l.x+l.y)&&l.height>0).sort((a,b)=>a.y-b.y);
+  for(let i=0;i<cells.length;){
+   const base=cells[i],row=[];
+   while(i<cells.length&&cells[i].y-base.y<=base.height*.43)row.push(cells[i++]);
+   row.sort((a,b)=>a.x-b.x);
+   let tag='',words=[],end;
+   function flush(){
+    if(!tag||!words.length)return;
+    const kind=tag[0]==='W'?'Window':tag[0]==='D'?'Door':'Garage door';
+    const style=readOpeningStyle(kind,words.join(' '));
+    if(!style)return;
+    const other=styles.get(tag);
+    styles.set(tag,{style:other&&other.style!==style?'Review':style,sheet:number});
+   }
+   for(const cell of row){
+    const mark=/^((?:OHD|GD|D|W)[- .]?\d{1,5}[A-Z]?)\b\s*(.*)$/i.exec(cell.text.trim());
+    if(mark||cell.x-end>cell.height*20){
+     flush();words=[];tag=mark?mark[1].replace(/[- .]/g,'').toUpperCase():'';
+    }
+    if(tag&&words.length<18)words.push(mark?mark[2]:cell.text);
+    end=cell.right??cell.x;
+   }
+   flush();
+  }
+ }
+ return styles;
+}
+
+// Work in actual plotted pane coordinates (inches). Reject a non-rectangular
+// grid rather than silently filling in a missing light above a door.
+function paneStyle(panes,name='Glazing'){
+ if(!panes.length||panes.length>72)return 'Review';
+ const rows=[];
+ for(const p of [...panes].sort((a,b)=>a.sill-b.sill)){
+  let row=rows.at(-1);
+  if(!row||p.sill-row[0].sill>1){row=[];rows.push(row);}
+  if(Math.abs(row[0]?.head-p.head)>1||!(p.head>p.sill&&p.r>p.l))return 'Review';
+  row.push(p);
+ }
+ const cols=rows[0].length;
+ if(cols>12||rows.length>6)return 'Review';
+ for(const [i,row] of rows.entries()){
+  row.sort((a,b)=>a.l-b.l);
+  if(row.length!==cols||i&&row[0].sill<rows[i-1][0].head)return 'Review';
+  for(const [j,p] of row.entries()){
+   const a=rows[0][j];
+   if(Math.abs(p.l-a.l)>1||Math.abs(p.r-a.r)>1||j&&p.l<row[j-1].r)return 'Review';
+  }
+ }
+ const top=rows.at(-1)[0],h=top.head-top.sill;
+ const pct=Math.round(100*h/rows.reduce((sum,[p])=>sum+p.head-p.sill,0));
+ return name+' '+cols+'x'+rows.length+(rows.length>1&&Math.abs(pct-100/rows.length)>2?' top '+pct+'%':'');
+}
+
+return {styleReference,readOpeningStyle,tableStyles,paneStyle};
+};
+factories["type-drawings"]=function(){
+// Type letters are local to a set. Find the illustrated leaves above
+// their callouts, then use the printed schedule to select the right type.
+function plotted(paths){
+ const rectangles=[],strokes=[];
+ for(const path of paths){
+  if(path.length===5&&path[0].x===path[4].x&&path[0].y===path[4].y){
+   const xs=[...new Set(path.map(p=>p.x))],ys=[...new Set(path.map(p=>p.y))];
+   if(xs.length===2&&ys.length===2&&path.slice(1).every((p,i)=>p.x===path[i].x||p.y===path[i].y)){
+    const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys);
+    rectangles.push({l,r,t,b,w:r-l,h:b-t});
+   }
+  }
+  for(let i=1;i<path.length;i++){
+   const a=path[i-1],b=path[i];
+   if(a.y===b.y)strokes.push({l:Math.min(a.x,b.x),r:Math.max(a.x,b.x),y:a.y});
+  }
+  if(rectangles.length>8000||strokes.length>50000)return null;
+ }
+ return {rectangles,strokes};
+}
+function leaf(tag,ink){
+ const h=tag.height,x=(tag.x+tag.right)/2;
+ const outlines=ink.rectangles.filter(q=>q.b<tag.y&&tag.y-q.b<4*h&&q.h>6*h&&q.h<32*h&&
+  q.w>q.h*.28&&q.w<q.h*2&&x>=q.l-h&&x<q.r+h);
+ if(outlines.length!==1)return;
+ const q=outlines[0];
+ const inside=ink.strokes.filter(s=>s.l>=q.l-.1&&s.r<=q.r+.1&&s.y>q.t+.03*q.h&&s.y<q.b-.03*q.h);
+ if(inside.filter(s=>s.r-s.l>q.w*.94).length>=3)return 'Sectional overhead door';
+ const heads=inside.filter(s=>s.r-s.l>.45*q.w&&s.y<q.t+q.h*.2);
+ const bottom=inside.find(s=>s.r-s.l>.45*q.w&&s.y>q.b-q.h*.2);
+ if(heads.length&&bottom){
+  const rail=inside.some(s=>s.r-s.l>q.w*.5&&s.y>q.t+q.h*.25&&s.y<q.b-q.h*.25);
+  return 'Glazed door'+(rail?' with midrail':'');
+ }
+ const lite=ink.rectangles.filter(r=>r.l>q.l&&r.r<q.r&&r.t>q.t&&r.b<q.b&&r.h>q.h*.25&&r.w<q.w*.42&&r.w>q.w*.1);
+ if(lite.length===1)return 'Vision lite door';
+ // An empty outline alone does not prove that the door is solid.
+ if(!inside.length)return 'blank';
+}
+
+function tagsNear(lines,title){
+ return lines.filter(l=>l.axis==='x'&&l.y<title.y&&title.y-l.y<3*title.height&&
+  l.x>title.x-5*title.height&&l.height>=title.height*.32&&l.height<=title.height&&/^[A-Z0-9]{1,3}$/.test(l.text.trim()))
+  .sort((a,b)=>a.x-b.x).slice(0,80);
+}
+function unique(map,key,value){map.set(key,map.has(key)?null:value);}
+
+async function typeDrawings(doc){
+ const doors=new Map(),windows=new Map(),frames=new Map();
+ let read=0;
+ for(const page of doc.pages){
+  const titles=page.lines.filter(l=>l.axis==='x'&&/^(?:DOOR|WINDOW|FRAME) TYPES$/i.test(l.text.trim()));
+  if(!titles.length||titles.length>12||++read>8||page.lines.length>12000)continue;
+  let ink;
+  try{ink=plotted(await doc.paths(page.number));}catch(error){if(error?.name==='AbortError')throw error;}
+  if(!ink)continue;
+  for(const title of titles){
+   const next=titles.filter(t=>t.x>title.x&&Math.abs(t.y-title.y)<title.height).sort((a,b)=>a.x-b.x)[0];
+   const labels=tagsNear(page.lines,title).filter(k=>!next||k.x<next.x-title.height*3);
+   const most=labels.map(k=>labels.filter(l=>Math.abs(l.y-k.y)<k.height*.4)).sort((a,b)=>b.length-a.length)[0]||[];
+   const keys=most.length>1||labels.length===1?most:[];
+   for(const [i,k] of keys.entries()){
+    const mark=k.text.trim().toUpperCase(),sheet=page.number;
+    const end=keys[i+1]?.x||next?.x||page.width,h=k.height;
+    if(/^DOOR/i.test(title.text)){
+     const style=leaf(k,ink);
+     if(style)unique(doors,mark,{style,sheet});
+    }else if(/^WINDOW/i.test(title.text)){
+     // The widest horizontal dimension in a type's column is its overall
+     // width. Use only for cross-checks, never for changing measured cuts.
+     const dims=page.lines.filter(l=>l.axis==='x'&&l.x>=k.x&&l.x<end&&l.y<k.y-h*4&&l.y>k.y-h*40)
+      .map(l=>/^(\d+)[′']\s*-?\s*(\d+)[″"]$/.exec(l.text)).filter(Boolean).map(m=>+m[1]+m[2]/12);
+     if(dims.length)unique(windows,mark,{width:Math.max(...dims),sheet});
+    }else{
+     const panes=ink.rectangles.filter(q=>q.l>k.x-h&&q.r<end&&q.b<k.y-7*h&&q.b>k.y-24*h&&q.w>2*h&&q.h>h&&q.h<6*h);
+     if(panes.length&&panes.every(p=>Math.abs(p.t-panes[0].t)<1&&Math.abs(p.b-panes[0].b)<1))
+      unique(frames,mark,{count:panes.length,sheet});
+    }
+   }
+  }
+ }
+ return {doors,windows,frames};
+}
+
+
+return {typeDrawings};
+};
 factories["opening-fills"]=function(){
 const {validateOpening,wallPoint}=use("walls");
 
@@ -9969,11 +10296,12 @@ function inset([l,r,b,h,k],width){
  const slope=(k-h)*width/(r-l);
  return [l+width,r-width,b+width,h+slope-width,k-slope-width];
 }
-function grid([l,r,b,h,k],cols,rows,draw){
- const dx=(r-l)/cols,dy=(Math.min(h,k)-b)/rows;
+function grid([l,r,b,h,k],cols,rows,draw,topFraction){
+ const dx=(r-l)/cols,height=Math.min(h,k)-b;
+ const dy=topFraction?height*(1-topFraction)/(rows-1):height/rows;
  for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
   const top=x=>i===rows-1?h+(k-h)*x/cols:b+(i+1)*dy;
-  draw([l+j*dx,l+(j+1)*dx,b+i*dy,top(j),top(j+1)],j);
+  draw([l+j*dx,l+(j+1)*dx,b+i*dy,top(j),top(j+1)],j,i);
  }
 }
 
@@ -9997,9 +10325,32 @@ function openingDetails(state){
 // Only apply an explicit schedule description to a compatible opening kind.
 // Keep the generic view for hand-drawn openings, including wide solid doors.
 function appearance(kind,description){
- const label=description.toLowerCase().replace(/[-‐‑–—_]+/g,' ').replace(/\s+/g,' ');
+ // A reader decision takes precedence over any free-form evidence that
+ // follows it. In particular, never draw a rejected candidate from a note.
+ const style=/(?:^| · )Style · ([^·]*)/.exec(description);
+ const label=(style?style[1]:description).trim().toLowerCase().replace(/[-‐‑–—_]+/g,' ').replace(/\s+/g,' ');
  if(!label||/\b(?:without|unconfirmed|not a|no glass|no glazing)\b/.test(label))return;
  const count=Number(label.match(/\b([1-9]|1[0-2])\s*(?:panel|lite)s?\b/)?.[1]);
+ if(style){
+  if(label==='review'||(kind==='Window'&&/\bdoor\b/.test(label))||
+     (kind==='Door'&&/\bwindow\b/.test(label)))return;
+  if(kind==='Window'){
+   const layout=/^(?:glazing|sidelight|transom) ([1-9]|1[0-2])[x×]([1-6])(?: top ([1-9]\d?)%)?$/.exec(label);
+   if(layout)return {type:'glass',cols:+layout[1],rows:+layout[2],top:layout[2]!=='1'&&layout[3]?+layout[3]/100:0};
+   if(/^(?:glazing|sidelight|transom) \d/.test(label))return;
+   if(/^(?:casement|awning) window$/.test(label))return {type:'glass',cols:1,rows:1,sash:label};
+  }
+  if(kind==='Door'){
+   const paired=label.startsWith('paired ');
+   if(/^(?:paired )?(?:solid|vision lite) door$/.test(label))
+    return {type:'solid',paired,vision:label.includes('vision')};
+   if(/^(?:paired )?glazed door(?: with midrail)?$/.test(label))
+    return {type:'glass',cols:paired?2:1,rows:label.endsWith('midrail')?2:1,entry:true};
+   if(label==='paired french door')return {type:'glass',cols:2,rows:1,french:true,paired};
+  }
+  if(kind==='Garage door'&&/^(?:sectional overhead|roll up) door$/.test(label))
+   return {type:'horizontal',roll:label==='roll up door'};
+ }
  if(kind==='Door'||kind==='Window'){
   if(kind==='Door'&&/\b(?:solid|flush)\b/.test(label))return {type:/\bpivot\b/.test(label)?'pivot':'solid'};
   const glazed=kind==='Window'||/\b(?:glazed|glass|patio|slider)\b/.test(label);
@@ -10034,8 +10385,7 @@ function openingFills(wall,opening,outward=1,description=''){
  }
  function face(color,points){facets.push({color,points});}
  function plate(q,depth,color){face(color,corners(q).map(p=>point(p,depth)));}
- function border(q,size,front,back,light,dark=light){
-  const inner=inset(q,size);
+ function border(q,size,front,back,light,dark=light,inner=inset(q,size)){
   const a=corners(q).map(p=>point(p,front)),b=corners(inner).map(p=>point(p,back));
   for(let i=0;i<4;i++){
    const j=(i+1)%4;
@@ -10080,16 +10430,27 @@ function openingFills(wall,opening,outward=1,description=''){
    face(i<6?'#ffe6a8':'#d4a55e',[a,b,pole]);
   }
  }
+ function glaze(pane,depth){
+  facets.push({color:glassColors.sill,glass:true,points:corners(pane).map(p=>point(p,depth))});
+ }
  if(spec?.type==='glass'){
-  const {cols,rows,slider,french}=spec;
-  const bar=Math.min(french ? .26 : slider ? .14 : .065,(inner[1]-inner[0])/(cols*6),(low-2*trim)/(rows*6));
-  grid(inner,cols,rows,(cell,col)=>{
+  const {cols,rows,slider,french,entry,top}=spec;
+  const height=low-2*trim,short=top?height*Math.min(top,(1-top)/(rows-1)):height/rows;
+  const bar=Math.min(french ? .26 : entry ? .18 : slider ? .14 : spec.sash ? .12 : .065,(inner[1]-inner[0])/(cols*6),short/6);
+  grid(inner,cols,rows,(cell,col,row)=>{
    const sash=border(cell,bar,recess,recess,'#e2eceb');
    const pane=border(sash,bar*.45,recess,recess-bar*.42,'#86a4af','#365463');
-   facets.push({color:glassColors.sill,glass:true,points:corners(pane).map(p=>point(p,recess-bar*.42))});
+   glaze(pane,recess-bar*.42);
    if(slider&&col===cols-1)pull(cell[1]-bar/2,bar*.66,Math.min(.68,low*.18),'#172f3c');
-   if(french&&col===0)knob(cell[0]+bar/2,bar);
-  });
+   const latch=col===0?cell[1]-bar/2:cell[0]+bar/2;
+   if(french&&spec.paired)knob(latch,bar);
+   else if(french&&col===0)knob(cell[0]+bar/2,bar);
+   if((entry&&!row)||spec.sash==='casement window')pull(latch,bar*.62,Math.min(entry?1.4:.4,low*.18),'#172f3c');
+   if(spec.sash==='awning window'){
+    const x=(cell[0]+cell[1])/2,y=cell[2]+bar*.7;
+    plate([x-bar,x+bar,cell[2]+bar*.3,y,y],recess+bar*.15,'#172f3c');
+   }
+  },top);
  }else if(spec?.type==='pivot'||spec?.type==='solid'){
   const stile=Math.min(.28,w*.12,low*.08);
   if(spec.type==='pivot'){
@@ -10098,6 +10459,20 @@ function openingFills(wall,opening,outward=1,description=''){
    const strips=Math.min(72,Math.ceil(w*6));
    grid(inner,strips,1,(cell,i)=>plate(cell,recess,shades[i%shades.length]));
    pull(inner[0]+stile*.75,stile*.44,Math.min(2.6,low*.48),'#203443');
+  }else if(spec.vision||spec.paired){
+   grid(inner,spec.paired?2:1,1,(leaf,i)=>{
+    const edge=Math.min(stile,(leaf[1]-leaf[0])*.12);
+    const panel=border(leaf,edge,recess,recess,'#2f5661');
+    if(spec.vision){
+     // Form a real opening in the leaf so even the SVG painter sees the lite.
+     const [l,r,b,h,k]=panel,span=r-l,rise=Math.min(h,k)-b;
+     const x=i?l+span*.26:r-span*.26,y=b+rise*.9;
+     const lite=[x-span*.11,x+span*.11,b+rise*.5,y,y];
+     border(panel,0,recess,recess,'#315863','#315863',lite);
+     glaze(border(lite,edge*.25,recess,recess-trim*.28,'#86a4af','#365463'),recess-trim*.28);
+    }else plate(panel,recess,'#315863');
+    knob(i?leaf[0]+edge/2:leaf[1]-edge/2,edge);
+   });
   }else{
    const panel=border(inner,stile,recess,recess,'#2f5661');
    const center=border(panel,stile*.19,recess,recess-trim*.28,'#6b8d94','#13303c');
@@ -10118,6 +10493,14 @@ function openingFills(wall,opening,outward=1,description=''){
      .map(p=>point(p,recess-bar)));
    }
    band(0,.35,'#39637b');band(.35,.43,'#9bc7d8');band(.43,1,'#699ab6');
+  });
+ }else if(spec?.type==='horizontal'){
+  // Depict the documented seam direction. Course spacing is illustrative.
+  const rows=Math.min(spec.roll?48:16,Math.max(2,Math.round(low/(spec.roll ? .36 : 2))));
+  const lip=Math.min(spec.roll ? .025 : .045,trim*.3,low/(rows*5));
+  grid(inner,1,rows,section=>{
+   const rail=border(section,lip,recess,recess+lip,'#334e58','#c6d4d6');
+   plate(rail,recess+lip,'#819aa1');
   });
  }else if(kind==='Garage door'){
   // Tall scheduled sectional doors use deeper courses in the elevation view.
@@ -13486,6 +13869,7 @@ async function readPlanPdf(file, { onProgress, signal } = {}) {
 return {readPlanPdf};
 };
 factories["plan-recognition"]=function(){
+const {readOpeningStyle,styleReference,tableStyles}=use("opening-styles");
 const {MM_PER_FOOT}=use("plan-units");
 const {cadMeasurements}=use("cad-measurements");
 // Parse explicit drawing annotations. All results are candidates for review.
@@ -13686,7 +14070,7 @@ function recognizePlan(pages) {
       const slope=new RegExp('\\b(?:downslope(?:\\s+direction)?|(?:roof\\s+)?(?:slopes?|falls?|drains?)\\s+to(?:\\s+the)?|low\\s+side)\\s*[:=]?\\s*'+sideName+'\\b','i').exec(text);
       if (slope) offer('downslope',direction(slope[1]),src);
       const row=openingRow(text,src,sheetSide);
-      if (row) openingRows.push(row);
+      if (row) openingRows.push({...row,style:readOpeningStyle(row.kind,text),sheet:page.number});
     }
   }
   const cad=cadMeasurements(pages);
@@ -13714,13 +14098,21 @@ function recognizePlan(pages) {
     byTag.get(row.tag).push(row);
   }
   const openings=[];
-  function append(row) {
+  const table=tableStyles(pages);
+  function append({style,sheet,...row},match) {
+    const label=match?.style||style;
+    const from=match?.sheet&&match.sheet!==sheet?'Type on sheet '+match.sheet+' · ':'';
+    row.source=styleReference(label,from+row.source);
     if (openings.length<200) openings.push(row);
   }
   for (const rows of byTag.values()) {
     const placed=rows.filter(row=>row.side || row.offset!=='');
     const group=placed.length?placed:rows.slice(0,1);
     const agreed={};
+    const matched=table.get(rows[0].tag);
+    const styles=new Set([matched?.style,...rows.map(r=>r.style)].filter(Boolean));
+    const style=styles.size>1||new Set(rows.map(r=>r.kind)).size>1?'Review':[...styles][0];
+    const sheet=matched?.sheet||rows.find(r=>r.style)?.sheet;
     for (const field of ['width','height']) {
       const variants=new Map(rows.filter(row=>row[field]!=='').map(row=>[row[field],row.source]));
       if (variants.size===1) agreed[field]=variants.entries().next().value;
@@ -13738,7 +14130,7 @@ function recognizePlan(pages) {
           if (!result.source.includes(agreed[field][1])) result.source+=' / '+agreed[field][1];
         }
       }
-      append(result);
+      append(result,{style,sheet});
     }
   }
   for (const row of openingRows) if (!row.tag) append(row);
@@ -17993,6 +18385,7 @@ function ridgeHeight(view,edge,width,expected){
 return {highWindows,elevationBands,elevationChoices,readElevation,orientViews,ridgeHeight};
 };
 factories["scan-exterior"]=function(){
+const {styleReference}=use("opening-styles");
 const {FT,unproject}=use("geometry");
 const {getWalls,validateOpening}=use("walls");
 const {coversStation}=use("porch-posts");
@@ -18339,7 +18732,7 @@ function buildScannedExterior(base,review,newId){
     const indirect=row.confidence==='low'||!row.source||Boolean(fromTable&&i);
     if(indirect)inferred++;
     const evidence=(row.source?' · '+row.source:'')+(indirect?' · inferred, verify on site':'');
-    part.planSource.openings.push({id:opening.id,detail:detail+evidence+(i?' · head adjusted to fit the roof':'')});
+    part.planSource.openings.push({id:opening.id,detail:styleReference(row.style,detail+evidence+(i?' · head adjusted to fit the roof':'')+(row.styleEvidence?' · '+row.styleEvidence:''))});
     return true;
    }catch{
     if(opening.height<=1.75)break;
@@ -19514,6 +19907,7 @@ function readEaveDimension(image){
 return {read,readCoverOverhang,scoreGlyph,readEaveDimension};
 };
 factories["scan-schedule"]=function(){
+const {readOpeningStyle}=use("opening-styles");
 const {read,scoreGlyph}=use("scan-print");
 
 function box(im,l,t,r,b,cut=183){
@@ -19716,7 +20110,14 @@ function readSchedules(im,sheet){
    const extras=heads.length?(heads.length===1&&heads[0]>0?sizes(im,desc[heads[0]-1],t,b,cy,step,true):[]):[0];
    if(!extras.length)continue;
    const alpha=ranked(im,mark,letters)[0],numeric=ranked(im,mark,digits)[0];
-   cells.push({j,alpha,numeric,heights,widths,extras,double});
+   // Score isolated operation words only in the description column.
+   // Require a clear margin over competing words and common distractors.
+   const terms=['FIXED','PICTURE','CASEMENT','AWNING','SLIDER','SLIDING','SINGLE','DOUBLE','HUNG','PIVOT','SOLID','FLUSH','FRENCH','GLASS','GLAZED','BIFOLD','SECTIONAL','WINDOW','DOOR','VINYL','WOOD','METAL','FRAME','TRANSOM','PANEL','TEMP','TEMPERED','INTERIOR','EXTERIOR'];
+   const operationWords=desc.slice(0,8).map(word=>{
+    const scores=terms.map(term=>[term,label(word,term)]).sort((a,b)=>b[1]-a[1]);
+    return scores[0][1]>.58&&scores[0][1]-scores[1][1]>.065?scores[0][0]:'';
+   }).filter(Boolean).join(' ');
+   cells.push({j,alpha,numeric,heights,widths,extras,double,words:operationWords});
   }
   // Require a consistent mark column instead of treating isolated dimensions
   // or detail callouts as schedule entries.
@@ -19736,7 +20137,7 @@ function readSchedules(im,sheet){
   for(const {j,alpha,numeric,...cell} of cells){
    const m=na>nn?alpha:numeric,first=na>nn?a:n;
    if(m.score<.48||m.c.charCodeAt(0)!==j+first)continue;
-   rows.push({...cell,sheet,kind,mark:m.c});
+   rows.push({...cell,sheet,kind,mark:m.c,style:readOpeningStyle(kind,cell.words,cell.double)});
   }
  }
  return rows;
@@ -19798,7 +20199,17 @@ function applySchedules(floor,points,ff,rows,entries){
   const symbol=planTag(floor,a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),1/ff,row.kind==='Door');
   if(symbol)tags.set(row,symbol.mark);
  }
- return resolveHeights(rows,points,ff,entries,tags);
+ const count=resolveHeights(rows,points,ff,entries,tags);
+ for(const [row,tag] of tags){
+  if(tag.score<.56||tag.lead<.04)continue;
+  const matches=entries.filter(p=>p.kind===row.kind&&p.mark===tag.c);
+  if(matches.length!==1)continue;
+  const m=matches[0];
+  if(!m.style||!m.widths.some(n=>Math.abs(n-row.width*12)<=2.1)||
+     !m.heights.some(n=>m.extras.some(extra=>Math.abs(n+extra-row.height*12)<=2.1)))continue;
+  row.style=m.style;row.styleEvidence='Scanned mark '+m.mark+' on sheet '+m.sheet;
+ }
+ return count;
 }
 
 return {scheduleGrids,readSchedules,resolveHeights,applySchedules};
@@ -20747,6 +21158,7 @@ function scannedOutline({width:w,height:h,data}){
 return {scannedOutline};
 };
 factories["stepped-openings"]=function(){
+const {readOpeningStyle}=use("opening-styles");
 const {drawingScale,linesOn}=use("cad-measurements");
 const {wallFrames}=use("stepped-walls");
 
@@ -20801,10 +21213,11 @@ function schedule(sheets){
         const [[width,height]]=sizes;
         const kind=id.text.startsWith('W')?'Window':/\b(?:GARAGE|OVERHEAD|SECTIONAL)\b/.test(row)?'Garage door':'Door';
         const exterior=kind!=='Door' || /\b(?:EX|EXT|EXTERIOR)\b/.test(row);
-        const spec={width:width/12,height:height/12,count:+m[2],floor:+m[3],kind,number,exterior};
+        const spec={style:readOpeningStyle(kind,row),width:width/12,height:height/12,count:+m[2],floor:+m[3],kind,number,exterior};
         const existing=byTag.get(id.text);
         if(!byTag.has(id.text))byTag.set(id.text,spec);
         else if(existing && ['width','height','count','floor','kind'].some(k=>spec[k]!==existing[k]))byTag.set(id.text,null);
+        else if(existing&&existing.style!==spec.style)existing.style='Review';
       }
     }
   }
@@ -20933,7 +21346,7 @@ function measure(view,lines,paths,rows,tags,number,views){
     const sill=inch((floor-centerY(l))/scale-height/2);
     if(sill<0 || (kind!=='Window' && Math.abs(sill)>.1))continue;
     result.push({id:r.id,wallIndex:r.wallIndex,offset:r.offset,width,height,kind,sill:kind==='Window'?sill:0,
-      source:r.id+' · Schedule sheet '+table+' · Floor plan '+r.number+' · '+view.text+' sheet '+number});
+      style:r.spec.style,source:r.id+' · Schedule sheet '+table+' · Floor plan '+r.number+' · '+view.text+' sheet '+number});
   }
   return result;
 }

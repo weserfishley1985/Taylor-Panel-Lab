@@ -1,3 +1,4 @@
+import {readOpeningStyle} from './opening-styles.mjs';
 import {drawingScale,linesOn} from './cad-measurements.mjs';
 import {wallFrames} from './stepped-walls.mjs';
 
@@ -52,10 +53,11 @@ function schedule(sheets){
         const [[width,height]]=sizes;
         const kind=id.text.startsWith('W')?'Window':/\b(?:GARAGE|OVERHEAD|SECTIONAL)\b/.test(row)?'Garage door':'Door';
         const exterior=kind!=='Door' || /\b(?:EX|EXT|EXTERIOR)\b/.test(row);
-        const spec={width:width/12,height:height/12,count:+m[2],floor:+m[3],kind,number,exterior};
+        const spec={style:readOpeningStyle(kind,row),width:width/12,height:height/12,count:+m[2],floor:+m[3],kind,number,exterior};
         const existing=byTag.get(id.text);
         if(!byTag.has(id.text))byTag.set(id.text,spec);
         else if(existing && ['width','height','count','floor','kind'].some(k=>spec[k]!==existing[k]))byTag.set(id.text,null);
+        else if(existing&&existing.style!==spec.style)existing.style='Review';
       }
     }
   }
@@ -184,7 +186,7 @@ function measure(view,lines,paths,rows,tags,number,views){
     const sill=inch((floor-centerY(l))/scale-height/2);
     if(sill<0 || (kind!=='Window' && Math.abs(sill)>.1))continue;
     result.push({id:r.id,wallIndex:r.wallIndex,offset:r.offset,width,height,kind,sill:kind==='Window'?sill:0,
-      source:r.id+' · Schedule sheet '+table+' · Floor plan '+r.number+' · '+view.text+' sheet '+number});
+      style:r.spec.style,source:r.id+' · Schedule sheet '+table+' · Floor plan '+r.number+' · '+view.text+' sheet '+number});
   }
   return result;
 }

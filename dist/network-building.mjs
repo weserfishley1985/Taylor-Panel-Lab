@@ -1,3 +1,4 @@
+import {styleReference} from './opening-styles.mjs';
 import {readWallFinishes} from './auto-finishes.mjs';
 import {readSteppedWalls} from './stepped-walls.mjs';
 import {readSteppedOpenings} from './stepped-openings.mjs';
@@ -101,7 +102,7 @@ export async function readNetworkDraft(doc,filename,step){
    if(!wall)throw Error('wall');
    validateOpening(wall,row,placed);
    placed.push({...row,wallId:wall.id});
-   review.openings.push(row);
+   review.openings.push({...row,source:styleReference(row.style,row.source)});
   }catch{skipped.push(row.source);}
  }
  step('Matching stone, brick and siding to the exterior elevations…');

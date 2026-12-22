@@ -1,3 +1,5 @@
+import {paneStyle} from './opening-styles.mjs';
+import {partialFrame} from './metal-doors.mjs';
 // Elevations plotted from CAD storefronts use a pair of opposing filled
 // triangles for each pane. Work in the printed coordinate system and fit the
 // whole elevation to the plan before measuring individual pieces of glass.
@@ -80,7 +82,7 @@ function assemblies(view,ink,limit){
   const l=Math.min(...group.map(g=>g.l))-frame,r=Math.max(...group.map(g=>g.r))+frame;
   const sill=Math.min(...group.map(g=>g.sill))-frame;
   const head=Math.max(...group.map(g=>g.head))+frame;
-  return {l:x+l*scale/12,r:x+r*scale/12,start:reverse?inch(span-r/12):l/12,
+  return {group,l:x+l*scale/12,r:x+r*scale/12,start:reverse?inch(span-r/12):l/12,
    width:(r-l)/12,head:head/12,sill:sill<=frame?0:sill/12};
  });
 }
@@ -113,11 +115,32 @@ function woodHatch(ink,frame,lower,upper){
  return rows.size>=4;
 }
 
-export async function readMetalWindows(doc,env,doors){
+// Cross-check a plan tag only if its station and storey can be registered
+// independently. A disagreement is a review item, never a resizing rule.
+function planMarks(pages,env,types){
+ const marks=[];
+ if(!types?.windows.size)return marks;
+ for(const page of pages){
+  const upper=page.lines.some(l=>/\b(?:SECOND|2ND) FLOOR PLAN\b/i.test(l.text));
+  const f=partialFrame(page,env,upper);
+  if(!f)continue;
+  for(const l of page.lines){
+   const type=types.windows.get(l.text);
+   if(!type||l.axis!=='x')continue;
+   const x=((l.x+l.right)/2-f.x)/f.scale,y=(l.y-l.height*.4-f.y)/f.scale;
+   for(const [side,across,at] of [['North',y,x],['South',env.officeDepth-y,x],['East',env.width-x,y]]){
+    if(Math.abs(across)<=4)marks.push({side,at,upper,type,mark:l.text,page:page.number});
+   }
+   if(marks.length>1000)return [];
+  }
+ }
+ return marks;
+}
+export async function readMetalWindows(doc,env,doors,types){
  const page=doc.pages.find(p=>p.number===env.sheets.elevation);
  if(!page)return [];
  const ink=linework(await doc.paths(page.number));
- const schedule=windowSchedule(doc.pages);
+ const schedule=windowSchedule(doc.pages),marks=planMarks(doc.pages,env,types);
  const wood=page.lines.some(l=>/\b(?:WOOD (?:SIDING|INFILL)|T\s*&\s*G\s+WOOD)\b/i.test(l.text));
  const result=[];
  let estimated=0,mismatch=0;
@@ -127,9 +150,9 @@ export async function readMetalWindows(doc,env,doors){
   const items=assemblies(frame,ink,Math.max(env.peak,env.parapet)+1);
   const facade=doors.filter(d=>d.side===side);
   const openings=[];
-  const add=(start,width,sill,head,kind='Window')=>{
+  const add=(start,width,sill,head,kind='Window',style,evidence='')=>{
    if(width<=0||head<=sill||start<0||start+width>span+.01)return;
-   result.push({side,start,width,sill,height:inch(head-sill),kind,mark:side+'-'+kind+'-'+(result.length+1)});
+   result.push({side,start,width,sill,height:inch(head-sill),kind,style,evidence:'Elevation sheet '+page.number+evidence,mark:side+'-'+kind+'-'+(result.length+1)});
   };
   for(const item of items){
    const {start,width,sill,head}=item,end=start+width;
@@ -142,13 +165,39 @@ export async function readMetalWindows(doc,env,doors){
     if(head<=door.height||door.kind!=='Door'||start>door.start+.08||end<door.start+door.width-.08)continue;
     const left=door.start-start,right=end-(door.start+door.width);
     const lights=(left>.5||right>.5)&&sill===0;
-    if(lights&&left>.5)add(start,inch(left),0,head);
-    if(lights&&right>.5)add(door.start+door.width,inch(right),0,head);
-    add(lights?door.start:start,lights?door.width:width,door.height,head);
+    const split=(at,w,base,name)=>{
+     const panes=item.group.filter(p=>{
+      const x=(p.l+p.r)/24,station=frame.reverse?span-x:x;
+      return station>at&&station<at+w&&p.sill>=base*12-1;
+     });
+     const style=paneStyle(panes,name);
+     let note=' · Entrance '+door.mark;
+     if(name==='Transom'&&door.design){
+      const row=item.group.filter(p=>p.sill>=base*12-1);
+      if(row.length!==door.design.count)note+=' · Check transom divisions. Sheet '+page.number+' shows '+row.length+' and frame sheet '+door.design.sheet+' shows '+door.design.count;
+     }
+     add(at,w,base,head,'Window',style,note);
+    };
+    if(lights&&left>.5)split(start,inch(left),0,'Sidelight');
+    if(lights&&right>.5)split(door.start+door.width,inch(right),0,'Sidelight');
+    split(lights?door.start:start,lights?door.width:width,door.height,'Transom');
    }else{
     if(!schedule.width.has(width)||!schedule.vertical.has(inch(head-sill))||
      (sill&&!schedule.vertical.has(sill)))estimated++;
-    add(start,width,sill,head);
+    let note='';
+    const candidates=marks.filter(m=>m.side===side&&Math.abs(start+width/2-m.at)<.65&&
+      (m.upper?sill>0&&items.some(v=>Math.abs(v.start+v.width/2-m.at)<.65&&v.head<sill):sill<env.parapet/2));
+    if(candidates.length===1){
+     const m=candidates[0];
+     note=' · Mark '+m.mark+' on sheet '+m.page;
+     if(Math.abs(m.type.width-width)>1/12){
+      const below=facade.find(o=>Math.abs(o.start+o.width/2-start-width/2)<.5&&o.height<sill);
+      if(below)note+=' · Above '+below.mark;
+      const size=n=>Math.floor(n)+'′'+(Math.round(n*12)%12?Math.round(n*12)%12+'″':'');
+      note+=' · Check width. Elevation shows '+size(width)+' and type sheet '+m.type.sheet+' shows '+size(m.type.width);
+     }
+    }
+    add(start,width,sill,head,'Window',paneStyle(item.group),note);
    }
    openings.push(item);
   }

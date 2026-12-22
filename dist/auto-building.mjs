@@ -1,3 +1,4 @@
+import {styleReference} from './opening-styles.mjs';
 // This path accepts only displayed sheets. No model attachments, project
 // identifiers, saved geometry, file hashes or network services are consulted.
 import {analyzeDwg} from './dwg-geometry.mjs';
@@ -42,6 +43,7 @@ function checkOpenings(shell,candidates,issues){
     try{validateOpening(wall,opening,placed);}
     catch{rejected++;continue;}
     if(rows.length===200){rejected++;continue;}
+    if(!row.source?.startsWith('Style · '))row.source=styleReference('',row.source);
     placed.push(opening);rows.push(row);
   }
   if(incomplete)issues.push(incomplete+' opening labels had incomplete positions or sizes. Check the elevations.');

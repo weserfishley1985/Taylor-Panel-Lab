@@ -1,3 +1,4 @@
+import {readOpeningStyle} from './opening-styles.mjs';
 import {read,scoreGlyph} from './scan-print.mjs';
 
 function box(im,l,t,r,b,cut=183){
@@ -200,7 +201,14 @@ export function readSchedules(im,sheet){
    const extras=heads.length?(heads.length===1&&heads[0]>0?sizes(im,desc[heads[0]-1],t,b,cy,step,true):[]):[0];
    if(!extras.length)continue;
    const alpha=ranked(im,mark,letters)[0],numeric=ranked(im,mark,digits)[0];
-   cells.push({j,alpha,numeric,heights,widths,extras,double});
+   // Score isolated operation words only in the description column.
+   // Require a clear margin over competing words and common distractors.
+   const terms=['FIXED','PICTURE','CASEMENT','AWNING','SLIDER','SLIDING','SINGLE','DOUBLE','HUNG','PIVOT','SOLID','FLUSH','FRENCH','GLASS','GLAZED','BIFOLD','SECTIONAL','WINDOW','DOOR','VINYL','WOOD','METAL','FRAME','TRANSOM','PANEL','TEMP','TEMPERED','INTERIOR','EXTERIOR'];
+   const operationWords=desc.slice(0,8).map(word=>{
+    const scores=terms.map(term=>[term,label(word,term)]).sort((a,b)=>b[1]-a[1]);
+    return scores[0][1]>.58&&scores[0][1]-scores[1][1]>.065?scores[0][0]:'';
+   }).filter(Boolean).join(' ');
+   cells.push({j,alpha,numeric,heights,widths,extras,double,words:operationWords});
   }
   // Require a consistent mark column instead of treating isolated dimensions
   // or detail callouts as schedule entries.
@@ -220,7 +228,7 @@ export function readSchedules(im,sheet){
   for(const {j,alpha,numeric,...cell} of cells){
    const m=na>nn?alpha:numeric,first=na>nn?a:n;
    if(m.score<.48||m.c.charCodeAt(0)!==j+first)continue;
-   rows.push({...cell,sheet,kind,mark:m.c});
+   rows.push({...cell,sheet,kind,mark:m.c,style:readOpeningStyle(kind,cell.words,cell.double)});
   }
  }
  return rows;
@@ -282,5 +290,15 @@ export function applySchedules(floor,points,ff,rows,entries){
   const symbol=planTag(floor,a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),1/ff,row.kind==='Door');
   if(symbol)tags.set(row,symbol.mark);
  }
- return resolveHeights(rows,points,ff,entries,tags);
+ const count=resolveHeights(rows,points,ff,entries,tags);
+ for(const [row,tag] of tags){
+  if(tag.score<.56||tag.lead<.04)continue;
+  const matches=entries.filter(p=>p.kind===row.kind&&p.mark===tag.c);
+  if(matches.length!==1)continue;
+  const m=matches[0];
+  if(!m.style||!m.widths.some(n=>Math.abs(n-row.width*12)<=2.1)||
+     !m.heights.some(n=>m.extras.some(extra=>Math.abs(n+extra-row.height*12)<=2.1)))continue;
+  row.style=m.style;row.styleEvidence='Scanned mark '+m.mark+' on sheet '+m.sheet;
+ }
+ return count;
 }

@@ -1,5 +1,15 @@
 # Release record
 
+## Automatic window and door styles from drawings
+
+R3 import and display change. Choose **Build from plans** with an original blueprint PDF. Open **Drawing references** to see window and door styles, matched layouts and items to check. The reader works locally without a model lookup, filename rules, or a remote recognition service.
+
+- Match operation descriptions to compatible marked openings and use consistent size matches on supported elevation drawings. Check local door and frame diagrams against the commercial door schedule. Preserve observed glass rows, columns, upper row proportions, sidelights and transoms. Read isolated style words on supported scanned schedules when the mark and measured dimensions agree.
+- Styles are saved in the existing v16 drawing references. A style never places a new opening or changes cuts. Existing projects with earlier descriptions keep their previous rendering. Reimport the original plans for the new analysis. The portable report omits private drawing notes. Existing shared models and takeoff files remain unchanged.
+- Conflicting marks, unsupported type drawings, unfamiliar abbreviations, scans with weak lettering and irregular pane layouts may require review. Window operation cannot be inferred from a pane grid alone. Where type details and elevations differ, check the marked dimensions and divisions with the supplier before ordering. Hardware, rail spacing and glass are illustrations.
+- Local verification passed on 55 suites, a new multi-sheet labeled PDF with a conflicting mark, and a 25-sheet office and warehouse PDF from a blank project on desktop and phone. The office and warehouse draft had 66 matches and two review items, five masonry bases, nine wood infills and the same CSV cuts as before. A separate test of Undo and Save/Open on the newly drawn case preserved the opening references. Earlier links and project data stay in place.
+- Recovery point before this change is `405a572cb204434b85228abc77a6f062de001448`. Revert this release to restore the previous reader. No schema, external service, pricing or quantity changes.
+
 ## Door and window details in the 3D view
 
 R1 display change. In both the main and shared viewers, match each opening to the drawing description by its ID. The view distinguishes single-hung sashes, fixed windows, sloped clerestories, transoms, panel sliders, folding windows, solid leaves, pivot doors and French doors. Openings with no matching description retain the standard illustration. The model uses illustrative glazing, hardware and sectional panel spacing. Confirm shop details from the schedule.

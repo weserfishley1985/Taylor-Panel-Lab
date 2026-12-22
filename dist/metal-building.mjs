@@ -1,3 +1,5 @@
+import {typeDrawings} from './type-drawings.mjs';
+import {styleReference} from './opening-styles.mjs';
 // Mixed warehouse/office sets. Measurements come from the drawing reader.
 // The installed panel choices are editable estimating defaults, not dimensions
 // inferred from the name of the PDF or from the architectural notes.
@@ -190,9 +192,10 @@ export async function readMetalDraft(doc,filename,step=()=>{}){
  const floor=doc.pages.find(p=>p.number===sheets.floor);
  const {name,address}=titleBlock(floor,filename);
  step('Matching scheduled doors to exterior wall symbols…');
- const doors=await readMetalDoors(doc,env);
+ const types=await typeDrawings(doc);
+ const doors=await readMetalDoors(doc,env,types);
  step('Measuring windows, storefronts and wood infill from elevations…');
- const glazing=await readMetalWindows(doc,env,doors);
+ const glazing=await readMetalWindows(doc,env,doors,types);
  const review={width,depth,name,address,wallHeight:parapet,roof:'mixed',metal:env,
   automatic:true,newProject:true,fileName:filename,notes:[],openings:[]};
  const draft=buildMetalProject(createProjectState(),review);
@@ -204,6 +207,7 @@ export async function readMetalDraft(doc,filename,step=()=>{}){
   const wall=walls[row.edge];
   try{validateOpening(wall,row,placed);}
   catch{skipped.push(text(raw.mark));continue;}
+  if(row.kind!=='Infill')row.source=styleReference(raw.style,row.source+' · '+raw.evidence);
   placed.push({...row,wallId:wall.id});review.openings.push(row);
  }
  step('Checking roof levels, siding profiles and metal exclusions…');

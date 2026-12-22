@@ -441,7 +441,9 @@ function render(){
    const n=state.wallFinishes?.length||0;
    const materials=n?'<span>Masonry excluded on '+n+' wall section'+(n===1?'':'s')+'</span>':'';
    const fit=ref.notes.find(s=>s.includes('wall sections fitted ·')||s.startsWith('Canopies · '));
-   result.innerHTML='<strong>'+esc(summary)+'</strong><span>'+esc(measurements||'')+'</span>'+(fit?'<span>'+esc(fit)+'</span>':'')+materials+esc(warning||'')+'<span>Review drawing references →</span>';
+   const {total,checks}=openingStyles(ref);
+   const styles=total?'<span>Opening styles · '+(total-checks.length)+' matched'+(checks.length?' · '+checks.length+' to check':'')+'</span>':'';
+   result.innerHTML='<strong>'+esc(summary)+'</strong><span>'+esc(measurements||'')+'</span>'+(fit?'<span>'+esc(fit)+'</span>':'')+materials+styles+esc(warning||'')+'<span>Review drawing references →</span>';
   }
  }
  summary=summarize(state.faces,state.origin,state.settings);shapes.clearLayers();handles.clearLayers();drawDraft();
@@ -852,6 +854,36 @@ function hookDepthForm(form,part){
   }
  };
 }
+function openingStyles(ref){
+ const groups=new Map(),checks=[],totalAtImport=ref.openings||[];
+ let total=0;
+ for(const row of totalAtImport){
+  const match=/^Style · ([^·]+) · /.exec(row.detail);
+  if(!match)continue;
+  total++;
+  const name=match[1];
+  if(name==='Review'||row.detail.includes(' · Check ')){checks.push(row);continue;}
+  const readable=name.replace(/(\d+)x(\d+)(?: top (\d+)%)?$/,(_,c,r,p)=>
+   '· '+c+' across × '+r+' high'+(p?' · upper row '+p+'%':''));
+  groups.set(readable,(groups.get(readable)||0)+1);
+ }
+ return {total,checks,groups};
+}
+function styleReview(ref){
+ const {total,checks,groups}=openingStyles(ref);
+ if(!total)return '';
+ const warning=checks.length?' · '+checks.length+' to check':'';
+ const summary=[...groups].map(([label,n])=>'<li>'+esc(label)+' <strong>('+n+')</strong></li>').join('');
+ const items=checks.map(row=>{
+  const [ref,reason]=row.detail.split(' · Check ');
+  const location=ref.replace(/^Style · Review · /,'Style unclear · ').replace(/^Style · /,'').replace(/ · (North|South|East|West)-Window-\d+ · [\d.]+ ft from (?:north|west) datum/,'');
+  return '<li style="margin-bottom:.6em">'+(reason?'<strong style="color:#ffd384">Check '+esc(reason)+'</strong><br>':'')+esc(location)+'</li>';
+ }).join('');
+ return '<details class="style-review" style="margin:.65em 0;border:1px solid #335b72;border-radius:10px;padding:.4em .85em"><summary style="cursor:pointer;line-height:1.5;padding:.5em 0;color:#71dbf9;font-weight:700">Window and door styles at import'+warning+'</summary>'+
+  (items?'<p><strong>Check against the drawings</strong></p><ul>'+items+'</ul>':'')+
+  (summary?'<p><strong>Matched styles and pane layouts</strong></p><ul style="columns:18em;column-gap:2em">'+summary+'</ul>':'')+
+  '<p>Pane layouts show visible divisions. They do not establish how a window opens. Confirm unclear styles and hardware with the supplier.</p></details>';
+}
 drawingReferences.onclick = () => {
  const parts = (state.building?.parts || []).filter(part => part.planSource);
  if (!parts.length) return toast('Import a plan to see its sheet references.');
@@ -871,7 +903,7 @@ drawingReferences.onclick = () => {
   }).join('');
   const list=notes=>'<ul>'+notes.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>';
   const index=ref.notes.findIndex(note=>note.startsWith('Overhangs at import'));
-  return '<h3>'+esc(part.name)+'</h3><p>'+esc(ref.file)+'</p>'+depthEditor(part)+
+  return '<h3>'+esc(part.name)+'</h3><p>'+esc(ref.file)+'</p>'+depthEditor(part)+styleReview(ref)+
    (inferred.length?'<details open><summary>Check '+inferred.length+' inferred opening heights</summary><ul>'+inferred.join('')+'</ul></details>':'')+
    (scheduled.length?'<details open><summary>'+scheduled.length+' opening heights from the schedule at import</summary><ul>'+scheduled.join('')+'</ul></details>':'')+
    list(index<0?ref.notes:ref.notes.slice(0,index))+

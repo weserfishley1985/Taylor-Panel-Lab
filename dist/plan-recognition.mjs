@@ -1,3 +1,4 @@
+import {readOpeningStyle,styleReference,tableStyles} from './opening-styles.mjs';
 import {MM_PER_FOOT} from './plan-units.mjs';
 import {cadMeasurements} from './cad-measurements.mjs';
 // Parse explicit drawing annotations. All results are candidates for review.
@@ -198,7 +199,7 @@ export function recognizePlan(pages) {
       const slope=new RegExp('\\b(?:downslope(?:\\s+direction)?|(?:roof\\s+)?(?:slopes?|falls?|drains?)\\s+to(?:\\s+the)?|low\\s+side)\\s*[:=]?\\s*'+sideName+'\\b','i').exec(text);
       if (slope) offer('downslope',direction(slope[1]),src);
       const row=openingRow(text,src,sheetSide);
-      if (row) openingRows.push(row);
+      if (row) openingRows.push({...row,style:readOpeningStyle(row.kind,text),sheet:page.number});
     }
   }
   const cad=cadMeasurements(pages);
@@ -226,13 +227,21 @@ export function recognizePlan(pages) {
     byTag.get(row.tag).push(row);
   }
   const openings=[];
-  function append(row) {
+  const table=tableStyles(pages);
+  function append({style,sheet,...row},match) {
+    const label=match?.style||style;
+    const from=match?.sheet&&match.sheet!==sheet?'Type on sheet '+match.sheet+' · ':'';
+    row.source=styleReference(label,from+row.source);
     if (openings.length<200) openings.push(row);
   }
   for (const rows of byTag.values()) {
     const placed=rows.filter(row=>row.side || row.offset!=='');
     const group=placed.length?placed:rows.slice(0,1);
     const agreed={};
+    const matched=table.get(rows[0].tag);
+    const styles=new Set([matched?.style,...rows.map(r=>r.style)].filter(Boolean));
+    const style=styles.size>1||new Set(rows.map(r=>r.kind)).size>1?'Review':[...styles][0];
+    const sheet=matched?.sheet||rows.find(r=>r.style)?.sheet;
     for (const field of ['width','height']) {
       const variants=new Map(rows.filter(row=>row[field]!=='').map(row=>[row[field],row.source]));
       if (variants.size===1) agreed[field]=variants.entries().next().value;
@@ -250,7 +259,7 @@ export function recognizePlan(pages) {
           if (!result.source.includes(agreed[field][1])) result.source+=' / '+agreed[field][1];
         }
       }
-      append(result);
+      append(result,{style,sheet});
     }
   }
   for (const row of openingRows) if (!row.tag) append(row);

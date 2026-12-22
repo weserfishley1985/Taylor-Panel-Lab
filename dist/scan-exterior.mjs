@@ -1,3 +1,4 @@
+import {styleReference} from './opening-styles.mjs';
 import {FT,unproject} from './geometry.mjs';
 import {getWalls,validateOpening} from './walls.mjs';
 import {coversStation} from './porch-posts.mjs';
@@ -344,7 +345,7 @@ export function buildScannedExterior(base,review,newId){
     const indirect=row.confidence==='low'||!row.source||Boolean(fromTable&&i);
     if(indirect)inferred++;
     const evidence=(row.source?' · '+row.source:'')+(indirect?' · inferred, verify on site':'');
-    part.planSource.openings.push({id:opening.id,detail:detail+evidence+(i?' · head adjusted to fit the roof':'')});
+    part.planSource.openings.push({id:opening.id,detail:styleReference(row.style,detail+evidence+(i?' · head adjusted to fit the roof':'')+(row.styleEvidence?' · '+row.styleEvidence:''))});
     return true;
    }catch{
     if(opening.height<=1.75)break;

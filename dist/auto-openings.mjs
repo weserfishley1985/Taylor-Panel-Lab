@@ -1,3 +1,4 @@
+import {readOpeningStyle,styleReference} from './opening-styles.mjs';
 import {drawingScale, linesOn} from './cad-measurements.mjs';
 import {validateOpening} from './walls.mjs';
 
@@ -18,7 +19,7 @@ function elevation(line,front) {
 
 // A schedule can identify a single assembly drawn as multiple adjacent
 // leaves. It never supplies positions, nor does a quantity create a frame.
-function scheduleRows(lines) {
+function scheduleRows(lines,sheet) {
   const result=[];
   const headers=lines.filter(l=>/^(DOOR|WINDOW) SCHEDULE$/.test(l.text));
   for(const title of headers.slice(0,8)){
@@ -45,7 +46,7 @@ function scheduleRows(lines) {
       const width=feet(row[0]?.text),height=feet(row[1]?.text);
       if(!width || !height || !near(row[0].x,header.x,2*gap) || row[1].x>heightColumn.right+gap)continue;
       const note=row.slice(2).map(l=>l.text).join(' ');
-      result.push({width,height,kind:/\b(GARAGE|OVERHEAD|ROLL[- ]?UP)\b/.test(note)?'Garage door':kind,
+      result.push({width,height,sheet,note,kind:/\b(GARAGE|OVERHEAD|ROLL[- ]?UP)\b/.test(note)?'Garage door':kind,
         count:/^\d{1,3}$/.test(row[2]?.text)?+row[2].text:0, assembly:/\b(PANEL|SLIDING|FOLD)\b/.test(note)});
       last=y;
     }
@@ -223,6 +224,14 @@ function readView(paths,lines,title,side,wall,rows,page) {
     const row={side,kind,offset:f.x,width:f.width,sill:f.y,height:f.height,
       ...(f.height!==f.endHeight?{endHeight:f.endHeight}:{}),
       source:'Sheet '+page+' · '+title.text+' · scaled frame'+(size?', within ½ in of schedule size':'')};
+    // Equal-size types with different operations need a mark. Do not
+    // transfer the first style to every matching frame.
+    const same=size?rows.filter(r=>matchSize([r],f)):[];
+    const styles=new Set(same.map(r=>readOpeningStyle(kind,r.note)));
+    let style=styles.size===1?[...styles][0]:'';
+    if(sectional&&kind==='Garage door'&&!style&&!same.length)style='Sectional overhead door';
+    const evidence=style&&size?' · Type by size on sheet '+size.sheet:'';
+    row.source=styleReference(style,row.source+evidence);
     try { validateOpening(wall,row,openings); }
     catch { skipped=true; continue; }
     openings.push(row);
@@ -240,7 +249,7 @@ export async function detectOpenings(doc,values) {
     (['gable','shed'].includes(roofType) && !(Number.isFinite(values.pitch) && values.pitch>0)))return partial();
   const front=sides.includes(values.frontSide)?values.frontSide:'South';
   const sheets=doc.pages.map(page=>({number:page.number,lines:linesOn(page).filter(l=>l.axis==='x')}));
-  const rows=sheets.flatMap(sheet=>scheduleRows(sheet.lines));
+  const rows=sheets.flatMap(sheet=>scheduleRows(sheet.lines,sheet.number));
   if(rows.length>500){notes.push('Too many schedule entries to match to one building. Check openings manually.');return partial();}
   let count=0;
   for(const {number,lines} of sheets){
