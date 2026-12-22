@@ -1,5 +1,13 @@
 # Release record
 
+## Taylor Metal Products and Taylor Panel Lab header
+
+R1 screen branding. The supplied blue Taylor Metal Products logo appears in the upper left, immediately before the existing building and Taylor Panel Lab wordmark. A white backing maintains contrast with the dark header. The download embeds the PNG. The shared project viewers and module page use the same file from the assets folder.
+
+- Adjusted header spacing to keep project controls accessible on desktop, tablet and phone. Preserved navigation, gradients, report branding, project format v16 and shared URLs.
+- Verified the standalone planner, both shared projects, offline download and the new branding assertions. All 58 local suites passed. The original ten-sheet PDF produced 43 opening matches and unchanged cuts on desktop, phone and fallback.
+- Restore revision `192f5e87c9e258a3ae9e7efaab06ab6cc99fe970` to return to the single-logo header.
+
 ## Amber gradients for Taylor Panel Lab
 
 R1 screen styling only. The workspace, planner, shared viewers and dialogs use charcoal backgrounds, warm amber gradients and light selected tabs. Darker button edges preserve label contrast. The drawing area, material samples, model lighting, report pages, project format v16 and existing links stay unchanged.

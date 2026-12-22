@@ -2106,7 +2106,82 @@ body #panelSettings,body #wallPanelSettings,.report-controls{border-radius:8px}
   body.lab-home #labRows .lab-row:first-child .lab-go,body>header .header-actions #save{background:var(--gold);color:var(--ink)}
   body.lab-home #labRows .lab-row:first-child .lab-go .lab-icon{color:inherit}
  }
-}</style><script id="lab-interface">
+}/* Two independent header marks. The building remains the report logo. */
+.tmp-logo{display:none}
+@media screen{
+ .brand .tmp-logo{
+  display:block;flex:none;box-sizing:border-box;width:124px;height:52px;
+  object-fit:cover;object-position:center;padding-inline:6px;
+  background:#fff;border-radius:6px;margin-right:5px
+ }
+ #shareGate .brand{flex-wrap:wrap}
+ body.overview:has(>#shareBar){grid-template-columns:minmax(0,1fr)}
+ @media(min-width:1161px) and (max-width:1240px){
+  body.overview #shareBar button{padding-inline:9px}
+ }
+ @media(max-width:1620px){
+  body:not(.lab-home)>header .brand small,body #shareBar .brand small{display:none}
+  body:not(.lab-home)>header,body.lab-home>header{gap:18px}
+  body>header #labNav{gap:18px;margin-left:0}
+ }
+ @media(min-width:1370px) and (max-width:1455px){
+  body:not(.lab-home)>header{padding-inline:18px;gap:14px}
+  body:not(.lab-home)>header .brand-mark{width:60px;height:40px}
+  body:not(.lab-home)>header #labNav{gap:14px}
+  body:not(.lab-home)>header .header-actions button{padding-inline:11px}
+ }
+ @media(min-width:881px) and (max-width:1300px){
+  body>header,body.lab-home>header,body:not(.lab-home)>header{gap:13px;padding-inline:16px}
+  body>header #labNav{gap:12px}
+  body>header .brand small{display:none}
+  body>header .brand-mark,body #shareBar .brand-mark{width:54px;height:36px}
+  .brand .tmp-logo{width:106px;height:45px;padding-inline:5px;margin-right:2px}
+ }
+ @media(min-width:881px) and (max-width:1120px){
+  body>header .brand,body #shareBar .brand{gap:6px}
+  body>header .brand-mark{width:45px;height:32px}
+  body>header .brand strong,body #shareBar .brand strong{font-size:16px}
+  body>header #labNav{gap:11px}
+  body>header #labNav button{font-size:10px;letter-spacing:.02em}
+  .brand .tmp-logo{width:92px;height:40px;padding-inline:4px;margin-right:0}
+ }
+ @media(min-width:881px) and (max-width:1010px){
+  body>header,body.lab-home>header,body:not(.lab-home)>header{gap:10px;padding-inline:12px}
+  body>header .header-actions,body.lab-home>header .header-actions{gap:5px}
+  body>header #labNav{gap:10px}
+  body>header #labNav button[aria-current]::after{display:none}
+ }
+ @media(min-width:651px) and (max-width:880px){
+  body:not(.lab-home)>header .header-actions :is(#buildFromPdf,#buildFromPhotos){flex:1 1 146px;padding-inline:5px}
+  body:not(.lab-home)>header .header-actions :is(#blankPreview,#open,#help,#save){flex:1 1 50px;min-width:38px}
+  body:not(.lab-home)>header .header-actions #save{flex-basis:124px}
+ }
+ @media(max-width:880px){
+  .brand .tmp-logo{width:103px;height:44px;margin-right:1px;padding-inline:4px}
+ }
+ @media(max-width:620px){
+  body.overview #shareBar .shareProject,body.overview #shareBar .shareProject>div{max-width:100%;min-width:0}
+  .brand .tmp-logo{width:84px;height:37px;padding-inline:4px;margin-right:0;border-radius:5px}
+  body>header .brand,body #shareBar .brand{gap:5px}
+  body #shareGate .brand{gap:6px}
+  body #shareGate .brand small{display:none}
+  body #shareGate .brand-mark{width:44px;height:30px}
+ }
+ @media(max-width:425px){
+  body.lab-home>header{gap:5px;padding-inline:10px}
+  body.lab-home>header .header-actions{gap:4px}
+  body.lab-home>header .brand-mark{width:38px;height:27px}
+  body.lab-home>header .brand strong{font-size:14px}
+  body.lab-home>header .tmp-logo{width:76px;height:34px}
+ }
+ @media(max-width:370px){
+  body.lab-home>header .brand{gap:4px}
+  body.lab-home>header .brand strong{font-size:13px;max-width:64px;display:block;line-height:1.1}
+  body.lab-home>header .brand-mark{width:34px;height:25px}
+  body.lab-home>header .tmp-logo{width:72px;height:33px}
+ }
+}
+</style><script id="lab-interface">
 (()=>{
 // The drawings are decorative. Each call owns its paint servers, including
 // when desktop and compact copies of a tool appear in the same document.
@@ -2486,13 +2561,13 @@ function ready(){if(document.getElementById("labNav"))return;const gate=document
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",ready,{once:true});else ready();
 })();
 </script></head><body data-start-scene="shared" class="overview shareLocked"><div id="shareGate" role="status">
-  <div><div class="brand"><img class="brand-mark" alt="" width="108" height="56" src="../assets/building.png"><div><strong>Taylor Panel Lab</strong><small>Plan your entire metal exterior in one place</small></div></div><h1>Woodcrafters 24076</h1>
+  <div><div class="brand"><img class="tmp-logo" alt="Taylor Metal Products" width="124" height="52" src="../assets/tmp-logo.png"><img class="brand-mark" alt="" width="108" height="56" src="../assets/building.png"><div><strong>Taylor Panel Lab</strong><small>Plan your entire metal exterior in one place</small></div></div><h1>Woodcrafters 24076</h1>
     <p id="gateStatus">Opening project…</p><noscript>Turn on JavaScript for the 3D model.</noscript><p><a href="Woodcrafters-24076-Takeoff.pdf">Download the takeoff PDF</a></p>
     <button type="button" id="shareRetry" hidden>Try again</button>
   </div>
 </div>
 <div id="shareBar" class="preview-files">
-  <div class="brand"><img class="brand-mark" alt="" width="108" height="56" src="../assets/building.png"><div><strong>Taylor Panel Lab</strong><small>Plan your entire metal exterior in one place</small></div></div>
+  <div class="brand"><img class="tmp-logo" alt="Taylor Metal Products" width="124" height="52" src="../assets/tmp-logo.png"><img class="brand-mark" alt="" width="108" height="56" src="../assets/building.png"><div><strong>Taylor Panel Lab</strong><small>Plan your entire metal exterior in one place</small></div></div>
   <div class="shareProject"><div><small>Preliminary takeoff</small><strong id="shareName"></strong></div></div>
   <span id="shareNote">Changes stay in this tab. Save a copy to keep them.</span>
   <button id="shareSheets" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5z M14 3v6h5M8 13h8M8 17h6"/></svg>View takeoff</button>
@@ -2514,7 +2589,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   <input type="text" readonly aria-label="Select and copy this link">
   <button type="button">Close</button>
 </dialog>
-<header><div class="brand"><img class="brand-mark" alt="" width="108" height="56" src="../assets/building.png"><div><strong>Taylor Panel Lab</strong><small>Plan your entire metal exterior in one place</small></div></div><div class="header-actions"><span id="saveStatus">Unsaved project</span><button id="blankPreview" type="button">Start blank project</button><button id="openCutSheets" type="button">Wall cut sheets</button><button id="quoteSetup">Project & quote</button><button id="save">Save project</button><button id="open" title="Choose a plan PDF, image or saved project">Open project or plans</button><button id="help">How to use</button></div></header>
+<header><div class="brand"><img class="tmp-logo" alt="Taylor Metal Products" width="124" height="52" src="../assets/tmp-logo.png"><img class="brand-mark" alt="" width="108" height="56" src="../assets/building.png"><div><strong>Taylor Panel Lab</strong><small>Plan your entire metal exterior in one place</small></div></div><div class="header-actions"><span id="saveStatus">Unsaved project</span><button id="blankPreview" type="button">Start blank project</button><button id="openCutSheets" type="button">Wall cut sheets</button><button id="quoteSetup">Project & quote</button><button id="save">Save project</button><button id="open" title="Choose a plan PDF, image or saved project">Open project or plans</button><button id="help">How to use</button></div></header>
 <nav id="steps" aria-label="Workflow"><button data-step="1" class="active"><b>1</b> Locate & trace</button><button data-step="2"><b>2</b> Label edges</button><button data-step="3"><b>3</b> Set pitch</button><button data-step="4"><b>4</b> Review</button><button data-step="5"><b>5</b> Panels & 3D</button></nav>
 <main><aside class="left"><p class="eyebrow" id="stepLabel">STEP 01</p><h1 id="heading">Find your roof</h1><p id="instruction" class="muted">Find the building and review its outline. Build an estimated 3D roof when available or draw each plane.</p>
 <form id="searchForm"><label for="address">Address or place</label><div class="search-row"><input id="address" type="search" placeholder="Start typing a street address" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="searchResults" aria-expanded="false" required><button class="primary" id="searchBtn" type="submit">Find</button></div></form><div id="searchResults" role="listbox" aria-label="Address suggestions" aria-live="polite"></div><div class="map-sources">
