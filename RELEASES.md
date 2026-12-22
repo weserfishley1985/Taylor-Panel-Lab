@@ -1,5 +1,14 @@
 # Release record
 
+## Workspace and editor redesign
+
+R2 interface update for Taylor Panel Lab. Start with a blank workspace and choose **Build from plans**, **Build by dimensions**, **Locate & trace**, **Build from photos**, or **Draw roof planes**. Search the 20 tools with the search box or press / to focus it. **Planner** returns to the current model. **Reports** goes to the PDF options. The existing project and drawing references remain in memory when switching between views.
+
+- Introduces the charcoal and green interface, original building tool illustrations, compact navigation and labeled controls on small screens. The editor, pricing, cut lists, report controls and shared project viewers use the same screen theme. Includes Manrope and its open font license for offline use.
+- Preserves the five editing steps, v16 project format, material colors, 3D geometry, measurements and takeoff calculations. Standalone downloads include the workspace. Shared addresses continue to open in 3D with the existing files.
+- Checked all 20 workspace actions in Chrome at desktop and phone sizes, keyboard navigation with a partially drawn roof, a fresh plan import, exports, project reopening and offline drafting. Verified both project viewers, their 10-sheet and 53-page documents and the full planner. The existing 56 local test suites passed.
+- Recovery point for the four HTML entry pages is bfdf10f3be998a96ef189c404013b873d4059f6f. No project data migration is required.
+
 ## Conflicting opening details in floor plans and elevations
 
 R3 plan import and display change. Use **Build from plans** with the original PDF, then review **Window and door styles at import** under **Drawing references**. The two decisions apply to supported vector plans with registered commercial elevations. The reader uses only the supplied drawings and keeps the reason for each choice in the v16 opening reference.
