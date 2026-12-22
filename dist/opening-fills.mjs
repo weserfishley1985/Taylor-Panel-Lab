@@ -11,11 +11,52 @@ function grid([l,r,b,h,k],cols,rows,draw){
  const dx=(r-l)/cols,dy=(Math.min(h,k)-b)/rows;
  for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
   const top=x=>i===rows-1?h+(k-h)*x/cols:b+(i+1)*dy;
-  draw([l+j*dx,l+(j+1)*dx,b+i*dy,top(j),top(j+1)]);
+  draw([l+j*dx,l+(j+1)*dx,b+i*dy,top(j),top(j+1)],j);
  }
 }
 
-export function openingFills(wall,opening,outward=1){
+// Drawing references belong to the opening ID, even when the wall list is
+// reordered. Don't transfer a detail between two openings with the same ID.
+export function openingDetails(state){
+ const result=new Map(),seen=new Set();
+ for(const part of state.building?.parts||[]){
+  for(const {id,detail} of part.planSource?.openings||[]){
+   if(!id||typeof detail!=='string')continue;
+   result.set(id,result.has(id)?'':detail);
+  }
+ }
+ for(const {id} of state.wallOpenings||[]){
+  if(seen.has(id))result.delete(id);
+  seen.add(id);
+ }
+ return result;
+}
+
+// Only apply an explicit schedule description to a compatible opening kind.
+// Keep the generic view for hand-drawn openings, including wide solid doors.
+function appearance(kind,description){
+ const label=description.toLowerCase().replace(/[-‐‑–—_]+/g,' ').replace(/\s+/g,' ');
+ if(!label||/\b(?:without|unconfirmed|not a|no glass|no glazing)\b/.test(label))return;
+ const count=Number(label.match(/\b([1-9]|1[0-2])\s*(?:panel|lite)s?\b/)?.[1]);
+ if(kind==='Door'||kind==='Window'){
+  if(kind==='Door'&&/\b(?:solid|flush)\b/.test(label))return {type:/\bpivot\b/.test(label)?'pivot':'solid'};
+  const glazed=kind==='Window'||/\b(?:glazed|glass|patio|slider)\b/.test(label);
+  if(glazed&&/\b(?:slider|sliding|bi ?fold(?:ing)?)\b/.test(label)&&
+     !/\b(?:barn|pocket|rolling|steel shutter|garage)\b/.test(label)){
+   return {type:'glass',cols:count||2,rows:1,slider:kind==='Door'};
+  }
+  if(kind==='Door'&&/\bfrench\b/.test(label))return {type:'glass',cols:count||1,rows:1,french:true};
+  if(kind==='Window'){
+   if(/\b(?:single|double) ?hung\b/.test(label))return {type:'glass',cols:1,rows:2};
+   if(/\b(?:fixed|transom|clerestory|picture window)\b/.test(label))return {type:'glass',cols:count||1,rows:1};
+  }
+ }
+ if(kind==='Garage door'&&/\bgarage\b/.test(label))return {type:'sectional'};
+}
+
+export const glassColors={sill:'#17364a',head:'#4a758c'};
+
+export function openingFills(wall,opening,outward=1,description=''){
  // An edited roof may now cut through an opening. Leave its review outline
  // visible instead of adding a fictitious surface above the roof.
  try{validateOpening(wall,opening);}catch{return [];}
@@ -58,7 +99,50 @@ export function openingFills(wall,opening,outward=1){
  const trim=Math.min(.18,w*.06,low*.06),recess=-trim*.65;
  const rim=border([0,w,0,h,k],trim*.76,0,0,'#dae6df');
  const inner=border(rim,trim*.24,0,recess,'#88a2a8','#385765');
- if(kind==='Window'){
+ const spec=appearance(kind,description);
+ // Draw the pull on the face of the stile, inside the opening perimeter.
+ function pull(x,width,length,color){
+  const y=inner[2]+Math.min(3.3,(low-2*trim)*.46);
+  const rect=[x-width/2,x+width/2,y-length/2,y+length/2,y+length/2];
+  const core=border(rect,width*.2,recess,recess+trim*.42,'#a4b0af','#294550');
+  plate(core,recess+trim*.42,color);
+ }
+ function knob(x,stile){
+  const y=inner[2]+Math.min(3,(low-2*trim)*.47);
+  const radius=stile*.32;
+  const circle=(i,r,d)=>point([x+r*Math.cos(i*Math.PI/6),y+r*Math.sin(i*Math.PI/6)],d);
+  const pole=point([x,y],recess+radius*1.65);
+  for(let i=0;i<12;i++){
+   const a=circle(i,radius,recess+radius),b=circle(i+1,radius,recess+radius);
+   face('#916a3b',[circle(i,radius,recess),circle(i+1,radius,recess),b,a]);
+   face(i<6?'#ffe6a8':'#d4a55e',[a,b,pole]);
+  }
+ }
+ if(spec?.type==='glass'){
+  const {cols,rows,slider,french}=spec;
+  const bar=Math.min(french ? .26 : slider ? .14 : .065,(inner[1]-inner[0])/(cols*6),(low-2*trim)/(rows*6));
+  grid(inner,cols,rows,(cell,col)=>{
+   const sash=border(cell,bar,recess,recess,'#e2eceb');
+   const pane=border(sash,bar*.45,recess,recess-bar*.42,'#86a4af','#365463');
+   facets.push({color:glassColors.sill,glass:true,points:corners(pane).map(p=>point(p,recess-bar*.42))});
+   if(slider&&col===cols-1)pull(cell[1]-bar/2,bar*.66,Math.min(.68,low*.18),'#172f3c');
+   if(french&&col===0)knob(cell[0]+bar/2,bar);
+  });
+ }else if(spec?.type==='pivot'||spec?.type==='solid'){
+  const stile=Math.min(.28,w*.12,low*.08);
+  if(spec.type==='pivot'){
+   // Vertical grain for the solid pivot leaf, with a slim pull.
+   const shades=['#a96941','#b2784c','#ae7044','#b77b4b','#ad7044'];
+   const strips=Math.min(72,Math.ceil(w*6));
+   grid(inner,strips,1,(cell,i)=>plate(cell,recess,shades[i%shades.length]));
+   pull(inner[0]+stile*.75,stile*.44,Math.min(2.6,low*.48),'#203443');
+  }else{
+   const panel=border(inner,stile,recess,recess,'#2f5661');
+   const center=border(panel,stile*.19,recess,recess-trim*.28,'#6b8d94','#13303c');
+   plate(center,recess-trim*.28,'#315863');
+   knob(inner[1]-stile/2,stile);
+  }
+ }else if(kind==='Window'){
   const cols=Math.min(4,Math.max(1,Math.round(w/2.4))),rows=low>=3?2:1;
   const bar=Math.min(.055,trim*.34);
   grid(inner,cols,rows,cell=>{
@@ -74,7 +158,9 @@ export function openingFills(wall,opening,outward=1){
    band(0,.35,'#39637b');band(.35,.43,'#9bc7d8');band(.43,1,'#699ab6');
   });
  }else if(kind==='Garage door'){
-  const rows=Math.min(8,Math.max(2,Math.round(low/1.8)));
+  // Tall scheduled sectional doors use deeper courses in the elevation view.
+  const course=spec?.type==='sectional'&&low>=10 ? 2.4 : 1.8;
+  const rows=Math.min(8,Math.max(2,Math.round(low/course)));
   const cols=Math.min(6,Math.max(2,Math.round(w/3.2)));
   const lip=Math.min(.045,trim*.3);
   grid(inner,1,rows,section=>{
@@ -93,16 +179,7 @@ export function openingFills(wall,opening,outward=1){
    const center=border(edge,stile*.22,recess,recess-trim*.28,'#42717a','#092e3a');
    plate(center,recess-trim*.28,'#113d49');
   });
-  // Round, faceted brass knob on the stile, clear of the inset panels.
-  const x=inner[1]-stile/2,y=inner[2]+Math.min(3,(low-2*trim)*.47);
-  const radius=stile*.32;
-  const circle=(i,r,d)=>point([x+r*Math.cos(i*Math.PI/6),y+r*Math.sin(i*Math.PI/6)],d);
-  const pole=point([x,y],recess+radius*1.65);
-  for(let i=0;i<12;i++){
-   const a=circle(i,radius,recess+radius),b=circle(i+1,radius,recess+radius);
-   face('#916a3b',[circle(i,radius,recess),circle(i+1,radius,recess),b,a]);
-   face(i<6?'#ffe6a8':'#d4a55e',[a,b,pole]);
-  }
+  knob(inner[1]-stile/2,stile);
  }
  return facets;
 }

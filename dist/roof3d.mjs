@@ -2,7 +2,7 @@ import {panelBasis} from './panel-position.mjs';
 import * as THREE from './vendor/three.module.js';
 import {wallPanelLayout} from './wall-panels.mjs';
 import {wallPoint,wallPanelSeams,wallCellCorners,openingCorners} from './walls.mjs';
-import {openingFills} from './opening-fills.mjs';
+import {openingFills,openingDetails,glassColors} from './opening-fills.mjs';
 import {masonryTile} from './masonry-pattern.mjs';
 import {porchPostSides} from './porch-posts.mjs';
 import {chimneyGroups} from './chimney-geometry.mjs';
@@ -137,12 +137,16 @@ export function createViewer(host){
  function line(points,color,width=1){const g=new THREE.BufferGeometry().setFromPoints(points);const l=new THREE.Line(g,new THREE.LineBasicMaterial({color,linewidth:width}));group.add(l);return l}
  function marker(point,color,radius=.14){const dot=new THREE.Mesh(new THREE.SphereGeometry(radius,18,12),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.2,roughness:.5}));dot.position.copy(point);group.add(dot)}
  function mesh(points,data,color,face,offset=0){const contour=points.map(p=>new THREE.Vector2(p.x,p.y));const indices=THREE.ShapeUtils.triangulateShape(contour,[]).flat();const positions=points.flatMap(p=>[p.x,data.height(p)+offset,-p.y]);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setIndex(indices);geometry.computeVertexNormals();const roof=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color,metalness:face.covering==='membrane'?0:.48,roughness:face.covering==='membrane'?0.92:0.38,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));roof.castShadow=true;roof.receiveShadow=true;roof.userData.roof=face;group.add(roof)}
- function formedSurface(positions,color,userdata) {
+ function formedSurface(positions,color,userdata,vertexColors=null) {
   if(!positions.length)return false;
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.computeVertexNormals();
-  const material=new THREE.MeshStandardMaterial({color,metalness:userdata.infill?0:.18,roughness:userdata.infill?0.85:0.52,side:THREE.DoubleSide});
+  // Sky reflection stays legible on shaded elevations. All other surfaces
+  // retain the existing lighting and finish.
+  if(vertexColors)geometry.setAttribute('color',new THREE.Float32BufferAttribute(vertexColors,3));
+  const material=vertexColors ? new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})
+   : new THREE.MeshStandardMaterial({color,metalness:userdata.infill?0:.18,roughness:userdata.infill?0.85:0.52,side:THREE.DoubleSide});
   const formed=new THREE.Mesh(geometry,material);
   formed.userData=userdata;
   if(userdata.trim){
@@ -244,6 +248,8 @@ export function createViewer(host){
   for(let j=0;j<points.length;j++)exterior.set(`${part.id||'building-'+i}:${j}`,signed<0?-1:1);
  }
  const openingBatches=new Map(),infillBatches=new Map();
+ const details=openingDetails(state),glass=[],tints=[];
+ const sillColor=new THREE.Color(glassColors.sill),headColor=new THREE.Color(glassColors.head);
  for(const row of wallLayout.rows){
  const settings=row.settings||row.panelSettings||wallLayout.settings;
  const wallProfile=settings.show?getPanelProfile(settings.profileId,'wall'):null;
@@ -281,12 +287,21 @@ export function createViewer(host){
   const outline=line(points,opening.kind==='Window'?0x78d6ed:0xedc383,2);
   const infill=opening.kind==='Infill';
   if(infill||state.showOpeningFills===true){
-   const facets=openingFills(row,opening,outward);
+   const facets=openingFills(row,opening,outward,details.get(opening.id));
    if(!facets.length)continue;
    if(!infill)outline.userData.openingOutline=true;
    outline.visible=false;
    const batches=infill?infillBatches:openingBatches;
-   for(const {color,points} of facets){
+   for(const {color,points,glass:pane} of facets){
+    if(pane){
+     // Quad order is sill left, sill right, head right, head left.
+     for(const i of [0,1,2,0,2,3]){
+      const p=points[i],c=i<2?sillColor:headColor;
+      glass.push(p.x,p.y,p.z);
+      tints.push(c.r,c.g,c.b);
+     }
+     continue;
+    }
     if(!batches.has(color))batches.set(color,[]);
     const positions=batches.get(color);
     for(let i=1;i<points.length-1;i++){
@@ -304,6 +319,7 @@ export function createViewer(host){
  // Group by material, independent of opening count. Keep decorative meshes
  // out of camera framing, report bounds and the wall and roof pick lists.
  for(const [color,positions] of infillBatches)formedSurface(positions,color,{infill:true});
+ if(glass.length)formedSurface(glass,null,{openingFill:true},tints);
  for(const [color,positions] of openingBatches)formedSurface(positions,color,{openingFill:true});
  const size=new THREE.Vector3();
  if(!bounds.isEmpty()){

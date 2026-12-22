@@ -4,7 +4,7 @@ import {panelSection,roofPanelSurface,wallPanelSurface,triangulatePanelFace} fro
 import {FT,planeData,project} from './geometry.mjs';
 import {wallPanelLayout} from './wall-panels.mjs';
 import {wallPoint,wallPanelSeams,wallCellCorners,openingCorners} from './walls.mjs';
-import {openingFills} from './opening-fills.mjs';
+import {openingFills,openingDetails,glassColors} from './opening-fills.mjs';
 import {masonryTile} from './masonry-pattern.mjs';
 import {porchPostSides} from './porch-posts.mjs';
 import {chimneyGroups} from './chimney-geometry.mjs';
@@ -58,6 +58,7 @@ export function createViewer(host){
    if(!owners.has(id))owners.set(id,[]);
    owners.get(id).push({member,surface});
   }
+  const details=openingDetails(state);
   const fills=new Map(),wallSections=new Map(),profiles=new Map();
   for(const row of walls.rows){
    const settings=row.settings||row.panelSettings||walls.settings;
@@ -68,7 +69,7 @@ export function createViewer(host){
    }
    for(const opening of row.openings){
     if(opening.kind!=='Infill'&&state.showOpeningFills!==true)continue;
-    const facets=openingFills(row,opening,row.outward||winding.get(row.id)||1);
+    const facets=openingFills(row,opening,row.outward||winding.get(row.id)||1,details.get(opening.id));
     if(facets.length)fills.set(opening,facets);
    }
   }
@@ -193,14 +194,21 @@ export function createViewer(host){
    const id=tileId+'-opening-'+(++openingNumber);
    const clip=make('clipPath',{id});
    clip.append(make('polygon',{points:outline}));
-   if(!openingDefs){openingDefs=make('defs');svg.append(openingDefs);}
+   const glassId=tileId+'-glass';
+   if(!openingDefs){
+    openingDefs=make('defs');svg.append(openingDefs);
+    const gradient=make('linearGradient',{id:glassId,x1:'0%',x2:'0%',y1:'0%',y2:'100%'});
+    gradient.append(make('stop',{offset:'0%','stop-color':glassColors.head}));
+    gradient.append(make('stop',{offset:'100%','stop-color':glassColors.sill}));
+    openingDefs.append(gradient);
+   }
    openingDefs.append(clip);
    const infill=opening.kind==='Infill';
    const layers=make('g',{'data-opening-fill':opening.kind,'pointer-events':infill?'visiblePainted':'none','clip-path':'url(#'+id+')'});
    layers.append(make('polygon',{points:outline,fill:infill?'#75462d':'#385765'}));
-   const faces=facets.map(({points,color})=>({
+   const faces=facets.map(({points,color,glass})=>({
     z:points.reduce((sum,p)=>sum+depth(p.x,p.y,p.z),0)/points.length,
-    points:points.map(p=>screen(point(p.x,p.y,p.z))).join(' '),fill:color
+    points:points.map(p=>screen(point(p.x,p.y,p.z))).join(' '),fill:glass?'url(#'+glassId+')':color
    }));
    for(const {points,fill} of faces.sort((a,b)=>b.z-a.z))layers.append(make('polygon',{points,fill}));
    svg.append(layers);

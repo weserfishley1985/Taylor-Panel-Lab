@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {openingFills} from './dist/opening-fills.mjs';
+import {openingFills,openingDetails} from './dist/opening-fills.mjs';
 import {FT,area,summarize,unproject} from './dist/geometry.mjs';
 import {getWalls,openingHeadAt} from './dist/walls.mjs';
 import {wallPanelLayout} from './dist/wall-panels.mjs';
@@ -58,6 +58,44 @@ for(const outward of [1,-1])for(const angle of [0,.87,3.14]){
 }
 assert.deepEqual(openingFills({...source,profile:null,height:5},source.openings[0]),[]);
 
+// Render by scheduled opening ID, not wall ordering or size. These are
+// presentation hints only. Panel cuts must agree with the original project.
+const labeled=structuredClone(state);
+const entries=[
+ ['test-4','Schedule D · 3-panel bi-fold'],
+ ['test-1','Tapered clerestory'],
+ ['test-0','Fixed'],
+ ['test-2','3-panel slider']
+].map(([id,detail])=>({id,detail}));
+labeled.building.parts[0].planSource={file:'plan.pdf',notes:[],openings:entries};
+const loaded=parseProject(labeled),details=openingDetails(loaded);
+assert.deepEqual(wallPanelLayout(loaded),layout);
+assert.equal(details.get('test-0'),'Fixed');
+const example=(kind,description,changes={})=>openingFills(source,
+ {kind,offset:1,width:10,sill:0,height:9,...changes},1,description);
+const panes=fs=>fs.filter(f=>f.glass);
+const slider=example('Door','A1 · 3-panel slider');
+assert.equal(panes(slider).length,3);
+assert.ok(!slider.some(f=>f.color==='#ffe6a8'));
+assert.equal(panes(example('Door','French door',{width:3})).length,1);
+assert.equal(panes(example('Door','Sliding glass door')).length,2);
+for(const name of ['Solid pivot','Solid door','Sliding barn door','unconfirmed slider','no glass','fixed','']){
+ assert.equal(panes(example('Door',name)).length,0,name);
+}
+assert.ok(example('Door','').some(f=>f.color==='#ffe6a8'));
+assert.deepEqual(example('Infill','fixed'),example('Infill',''));
+assert.ok(example('Infill','').some(f=>f.color==='#75462d'));
+assert.equal(example('Garage door','Garage',{height:12}).filter(f=>f.color==='#819aa1').length,15);
+for(const [label,n] of [['Transom',1],['Fixed',1],['Single hung',2],['3-panel bi-fold',3],['Clerestory',1]]){
+ const facets=example('Window',label,{sill:1,height:4,endHeight:6});
+ assert.equal(panes(facets).length,n,label);
+ const coverage=facets.reduce((sum,f)=>sum+area(f.points.map(p=>({x:p.x/FT,y:p.y/FT}))),0);
+ assert.ok(Math.abs(coverage-50)<1e-5,label);
+}
+const ambiguous=structuredClone(loaded);
+ambiguous.building.parts[0].planSource.openings.push({id:'test-2',detail:'Solid'});
+assert.ok(!openingDetails(ambiguous).get('test-2'));
+
 // Exercise the live compatibility renderer with a minimal SVG document.
 const previous=globalThis.document;
 const nodes=[];
@@ -90,6 +128,12 @@ try{
   }
   assert.deepEqual(wallPanelLayout(model),layout);
  }
+ nodes.length=0;
+ viewer.update({...loaded,showOpeningFills:true},summary,true,true);
+ const glass=nodes.filter(n=>n.fill?.endsWith('-glass)'));
+ assert.equal(glass.length,8);
+ assert.equal(nodes.filter(n=>n.tag==='linearGradient').length,1);
+ assert.ok(glass.every(n=>!(/Infinity|NaN/.test(n.points))));
 }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;}
 assert.deepEqual(state,before);
 console.log('PASS display-only opening fills, sloped heads, depth, winding, clipping, SVG toggles, picking and unchanged wall quantities');

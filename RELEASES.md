@@ -1,5 +1,11 @@
 # Release record
 
+## Door and window details in the 3D view
+
+R1 display change. In both the main and shared viewers, match each opening to the drawing description by its ID. The view distinguishes single-hung sashes, fixed windows, sloped clerestories, transoms, panel sliders, folding windows, solid leaves, pivot doors and French doors. Openings with no matching description retain the standard illustration. The model uses illustrative glazing, hardware and sectional panel spacing. Confirm shop details from the schedule.
+
+The same opening boundaries still drive trim and siding cuts. No changes to shared project files, original drawings, PDF report views, material quantities, masonry, timber infill, pricing, or existing links. Local checks covered both renderers, a shared project on desktop and phone, toggling doors and windows, save consistency, mixed wall materials and takeoff regression tests. Previous revision `0f7c33205850`.
+
 ## Taylor Panel Lab web address
 
 [Open Taylor Panel Lab](https://weserfishley1985.github.io/Taylor-Panel-Lab/). GitHub Pages serves the same app at a new path on the same host. The first snapshot matches the entire published tree at `weserfishley1985/Get-Your-Sheet-Together@21f82f1cb47e`. New shared links use this site. The offline planner's Google Maps test opens here too.

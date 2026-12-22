@@ -9805,11 +9805,52 @@ function grid([l,r,b,h,k],cols,rows,draw){
  const dx=(r-l)/cols,dy=(Math.min(h,k)-b)/rows;
  for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
   const top=x=>i===rows-1?h+(k-h)*x/cols:b+(i+1)*dy;
-  draw([l+j*dx,l+(j+1)*dx,b+i*dy,top(j),top(j+1)]);
+  draw([l+j*dx,l+(j+1)*dx,b+i*dy,top(j),top(j+1)],j);
  }
 }
 
-function openingFills(wall,opening,outward=1){
+// Drawing references belong to the opening ID, even when the wall list is
+// reordered. Don't transfer a detail between two openings with the same ID.
+function openingDetails(state){
+ const result=new Map(),seen=new Set();
+ for(const part of state.building?.parts||[]){
+  for(const {id,detail} of part.planSource?.openings||[]){
+   if(!id||typeof detail!=='string')continue;
+   result.set(id,result.has(id)?'':detail);
+  }
+ }
+ for(const {id} of state.wallOpenings||[]){
+  if(seen.has(id))result.delete(id);
+  seen.add(id);
+ }
+ return result;
+}
+
+// Only apply an explicit schedule description to a compatible opening kind.
+// Keep the generic view for hand-drawn openings, including wide solid doors.
+function appearance(kind,description){
+ const label=description.toLowerCase().replace(/[-‐‑–—_]+/g,' ').replace(/\s+/g,' ');
+ if(!label||/\b(?:without|unconfirmed|not a|no glass|no glazing)\b/.test(label))return;
+ const count=Number(label.match(/\b([1-9]|1[0-2])\s*(?:panel|lite)s?\b/)?.[1]);
+ if(kind==='Door'||kind==='Window'){
+  if(kind==='Door'&&/\b(?:solid|flush)\b/.test(label))return {type:/\bpivot\b/.test(label)?'pivot':'solid'};
+  const glazed=kind==='Window'||/\b(?:glazed|glass|patio|slider)\b/.test(label);
+  if(glazed&&/\b(?:slider|sliding|bi ?fold(?:ing)?)\b/.test(label)&&
+     !/\b(?:barn|pocket|rolling|steel shutter|garage)\b/.test(label)){
+   return {type:'glass',cols:count||2,rows:1,slider:kind==='Door'};
+  }
+  if(kind==='Door'&&/\bfrench\b/.test(label))return {type:'glass',cols:count||1,rows:1,french:true};
+  if(kind==='Window'){
+   if(/\b(?:single|double) ?hung\b/.test(label))return {type:'glass',cols:1,rows:2};
+   if(/\b(?:fixed|transom|clerestory|picture window)\b/.test(label))return {type:'glass',cols:count||1,rows:1};
+  }
+ }
+ if(kind==='Garage door'&&/\bgarage\b/.test(label))return {type:'sectional'};
+}
+
+const glassColors={sill:'#17364a',head:'#4a758c'};
+
+function openingFills(wall,opening,outward=1,description=''){
  // An edited roof may now cut through an opening. Leave its review outline
  // visible instead of adding a fictitious surface above the roof.
  try{validateOpening(wall,opening);}catch{return [];}
@@ -9852,7 +9893,50 @@ function openingFills(wall,opening,outward=1){
  const trim=Math.min(.18,w*.06,low*.06),recess=-trim*.65;
  const rim=border([0,w,0,h,k],trim*.76,0,0,'#dae6df');
  const inner=border(rim,trim*.24,0,recess,'#88a2a8','#385765');
- if(kind==='Window'){
+ const spec=appearance(kind,description);
+ // Draw the pull on the face of the stile, inside the opening perimeter.
+ function pull(x,width,length,color){
+  const y=inner[2]+Math.min(3.3,(low-2*trim)*.46);
+  const rect=[x-width/2,x+width/2,y-length/2,y+length/2,y+length/2];
+  const core=border(rect,width*.2,recess,recess+trim*.42,'#a4b0af','#294550');
+  plate(core,recess+trim*.42,color);
+ }
+ function knob(x,stile){
+  const y=inner[2]+Math.min(3,(low-2*trim)*.47);
+  const radius=stile*.32;
+  const circle=(i,r,d)=>point([x+r*Math.cos(i*Math.PI/6),y+r*Math.sin(i*Math.PI/6)],d);
+  const pole=point([x,y],recess+radius*1.65);
+  for(let i=0;i<12;i++){
+   const a=circle(i,radius,recess+radius),b=circle(i+1,radius,recess+radius);
+   face('#916a3b',[circle(i,radius,recess),circle(i+1,radius,recess),b,a]);
+   face(i<6?'#ffe6a8':'#d4a55e',[a,b,pole]);
+  }
+ }
+ if(spec?.type==='glass'){
+  const {cols,rows,slider,french}=spec;
+  const bar=Math.min(french ? .26 : slider ? .14 : .065,(inner[1]-inner[0])/(cols*6),(low-2*trim)/(rows*6));
+  grid(inner,cols,rows,(cell,col)=>{
+   const sash=border(cell,bar,recess,recess,'#e2eceb');
+   const pane=border(sash,bar*.45,recess,recess-bar*.42,'#86a4af','#365463');
+   facets.push({color:glassColors.sill,glass:true,points:corners(pane).map(p=>point(p,recess-bar*.42))});
+   if(slider&&col===cols-1)pull(cell[1]-bar/2,bar*.66,Math.min(.68,low*.18),'#172f3c');
+   if(french&&col===0)knob(cell[0]+bar/2,bar);
+  });
+ }else if(spec?.type==='pivot'||spec?.type==='solid'){
+  const stile=Math.min(.28,w*.12,low*.08);
+  if(spec.type==='pivot'){
+   // Vertical grain for the solid pivot leaf, with a slim pull.
+   const shades=['#a96941','#b2784c','#ae7044','#b77b4b','#ad7044'];
+   const strips=Math.min(72,Math.ceil(w*6));
+   grid(inner,strips,1,(cell,i)=>plate(cell,recess,shades[i%shades.length]));
+   pull(inner[0]+stile*.75,stile*.44,Math.min(2.6,low*.48),'#203443');
+  }else{
+   const panel=border(inner,stile,recess,recess,'#2f5661');
+   const center=border(panel,stile*.19,recess,recess-trim*.28,'#6b8d94','#13303c');
+   plate(center,recess-trim*.28,'#315863');
+   knob(inner[1]-stile/2,stile);
+  }
+ }else if(kind==='Window'){
   const cols=Math.min(4,Math.max(1,Math.round(w/2.4))),rows=low>=3?2:1;
   const bar=Math.min(.055,trim*.34);
   grid(inner,cols,rows,cell=>{
@@ -9868,7 +9952,9 @@ function openingFills(wall,opening,outward=1){
    band(0,.35,'#39637b');band(.35,.43,'#9bc7d8');band(.43,1,'#699ab6');
   });
  }else if(kind==='Garage door'){
-  const rows=Math.min(8,Math.max(2,Math.round(low/1.8)));
+  // Tall scheduled sectional doors use deeper courses in the elevation view.
+  const course=spec?.type==='sectional'&&low>=10 ? 2.4 : 1.8;
+  const rows=Math.min(8,Math.max(2,Math.round(low/course)));
   const cols=Math.min(6,Math.max(2,Math.round(w/3.2)));
   const lip=Math.min(.045,trim*.3);
   grid(inner,1,rows,section=>{
@@ -9887,21 +9973,12 @@ function openingFills(wall,opening,outward=1){
    const center=border(edge,stile*.22,recess,recess-trim*.28,'#42717a','#092e3a');
    plate(center,recess-trim*.28,'#113d49');
   });
-  // Round, faceted brass knob on the stile, clear of the inset panels.
-  const x=inner[1]-stile/2,y=inner[2]+Math.min(3,(low-2*trim)*.47);
-  const radius=stile*.32;
-  const circle=(i,r,d)=>point([x+r*Math.cos(i*Math.PI/6),y+r*Math.sin(i*Math.PI/6)],d);
-  const pole=point([x,y],recess+radius*1.65);
-  for(let i=0;i<12;i++){
-   const a=circle(i,radius,recess+radius),b=circle(i+1,radius,recess+radius);
-   face('#916a3b',[circle(i,radius,recess),circle(i+1,radius,recess),b,a]);
-   face(i<6?'#ffe6a8':'#d4a55e',[a,b,pole]);
-  }
+  knob(inner[1]-stile/2,stile);
  }
  return facets;
 }
 
-return {openingFills};
+return {openingDetails,glassColors,openingFills};
 };
 factories["outline-adjust"]=function(){
 const {project,unproject,FT,area,distance}=use("geometry");
@@ -16435,7 +16512,7 @@ const {panelSection,roofPanelSurface,wallPanelSurface,triangulatePanelFace}=use(
 const {FT,planeData,project}=use("geometry");
 const {wallPanelLayout}=use("wall-panels");
 const {wallPoint,wallPanelSeams,wallCellCorners,openingCorners}=use("walls");
-const {openingFills}=use("opening-fills");
+const {openingFills,openingDetails,glassColors}=use("opening-fills");
 const {masonryTile}=use("masonry-pattern");
 const {porchPostSides}=use("porch-posts");
 const {chimneyGroups}=use("chimney-geometry");
@@ -16489,6 +16566,7 @@ function createViewer(host){
    if(!owners.has(id))owners.set(id,[]);
    owners.get(id).push({member,surface});
   }
+  const details=openingDetails(state);
   const fills=new Map(),wallSections=new Map(),profiles=new Map();
   for(const row of walls.rows){
    const settings=row.settings||row.panelSettings||walls.settings;
@@ -16499,7 +16577,7 @@ function createViewer(host){
    }
    for(const opening of row.openings){
     if(opening.kind!=='Infill'&&state.showOpeningFills!==true)continue;
-    const facets=openingFills(row,opening,row.outward||winding.get(row.id)||1);
+    const facets=openingFills(row,opening,row.outward||winding.get(row.id)||1,details.get(opening.id));
     if(facets.length)fills.set(opening,facets);
    }
   }
@@ -16624,14 +16702,21 @@ function createViewer(host){
    const id=tileId+'-opening-'+(++openingNumber);
    const clip=make('clipPath',{id});
    clip.append(make('polygon',{points:outline}));
-   if(!openingDefs){openingDefs=make('defs');svg.append(openingDefs);}
+   const glassId=tileId+'-glass';
+   if(!openingDefs){
+    openingDefs=make('defs');svg.append(openingDefs);
+    const gradient=make('linearGradient',{id:glassId,x1:'0%',x2:'0%',y1:'0%',y2:'100%'});
+    gradient.append(make('stop',{offset:'0%','stop-color':glassColors.head}));
+    gradient.append(make('stop',{offset:'100%','stop-color':glassColors.sill}));
+    openingDefs.append(gradient);
+   }
    openingDefs.append(clip);
    const infill=opening.kind==='Infill';
    const layers=make('g',{'data-opening-fill':opening.kind,'pointer-events':infill?'visiblePainted':'none','clip-path':'url(#'+id+')'});
    layers.append(make('polygon',{points:outline,fill:infill?'#75462d':'#385765'}));
-   const faces=facets.map(({points,color})=>({
+   const faces=facets.map(({points,color,glass})=>({
     z:points.reduce((sum,p)=>sum+depth(p.x,p.y,p.z),0)/points.length,
-    points:points.map(p=>screen(point(p.x,p.y,p.z))).join(' '),fill:color
+    points:points.map(p=>screen(point(p.x,p.y,p.z))).join(' '),fill:glass?'url(#'+glassId+')':color
    }));
    for(const {points,fill} of faces.sort((a,b)=>b.z-a.z))layers.append(make('polygon',{points,fill}));
    svg.append(layers);
@@ -16794,7 +16879,7 @@ const {panelBasis}=use("panel-position");
 const THREE=threeLibrary;
 const {wallPanelLayout}=use("wall-panels");
 const {wallPoint,wallPanelSeams,wallCellCorners,openingCorners}=use("walls");
-const {openingFills}=use("opening-fills");
+const {openingFills,openingDetails,glassColors}=use("opening-fills");
 const {masonryTile}=use("masonry-pattern");
 const {porchPostSides}=use("porch-posts");
 const {chimneyGroups}=use("chimney-geometry");
@@ -16929,12 +17014,16 @@ function createViewer(host){
  function line(points,color,width=1){const g=new THREE.BufferGeometry().setFromPoints(points);const l=new THREE.Line(g,new THREE.LineBasicMaterial({color,linewidth:width}));group.add(l);return l}
  function marker(point,color,radius=.14){const dot=new THREE.Mesh(new THREE.SphereGeometry(radius,18,12),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.2,roughness:.5}));dot.position.copy(point);group.add(dot)}
  function mesh(points,data,color,face,offset=0){const contour=points.map(p=>new THREE.Vector2(p.x,p.y));const indices=THREE.ShapeUtils.triangulateShape(contour,[]).flat();const positions=points.flatMap(p=>[p.x,data.height(p)+offset,-p.y]);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setIndex(indices);geometry.computeVertexNormals();const roof=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color,metalness:face.covering==='membrane'?0:.48,roughness:face.covering==='membrane'?0.92:0.38,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));roof.castShadow=true;roof.receiveShadow=true;roof.userData.roof=face;group.add(roof)}
- function formedSurface(positions,color,userdata) {
+ function formedSurface(positions,color,userdata,vertexColors=null) {
   if(!positions.length)return false;
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.computeVertexNormals();
-  const material=new THREE.MeshStandardMaterial({color,metalness:userdata.infill?0:.18,roughness:userdata.infill?0.85:0.52,side:THREE.DoubleSide});
+  // Sky reflection stays legible on shaded elevations. All other surfaces
+  // retain the existing lighting and finish.
+  if(vertexColors)geometry.setAttribute('color',new THREE.Float32BufferAttribute(vertexColors,3));
+  const material=vertexColors ? new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})
+   : new THREE.MeshStandardMaterial({color,metalness:userdata.infill?0:.18,roughness:userdata.infill?0.85:0.52,side:THREE.DoubleSide});
   const formed=new THREE.Mesh(geometry,material);
   formed.userData=userdata;
   if(userdata.trim){
@@ -17036,6 +17125,8 @@ function createViewer(host){
   for(let j=0;j<points.length;j++)exterior.set(`${part.id||'building-'+i}:${j}`,signed<0?-1:1);
  }
  const openingBatches=new Map(),infillBatches=new Map();
+ const details=openingDetails(state),glass=[],tints=[];
+ const sillColor=new THREE.Color(glassColors.sill),headColor=new THREE.Color(glassColors.head);
  for(const row of wallLayout.rows){
  const settings=row.settings||row.panelSettings||wallLayout.settings;
  const wallProfile=settings.show?getPanelProfile(settings.profileId,'wall'):null;
@@ -17073,12 +17164,21 @@ function createViewer(host){
   const outline=line(points,opening.kind==='Window'?0x78d6ed:0xedc383,2);
   const infill=opening.kind==='Infill';
   if(infill||state.showOpeningFills===true){
-   const facets=openingFills(row,opening,outward);
+   const facets=openingFills(row,opening,outward,details.get(opening.id));
    if(!facets.length)continue;
    if(!infill)outline.userData.openingOutline=true;
    outline.visible=false;
    const batches=infill?infillBatches:openingBatches;
-   for(const {color,points} of facets){
+   for(const {color,points,glass:pane} of facets){
+    if(pane){
+     // Quad order is sill left, sill right, head right, head left.
+     for(const i of [0,1,2,0,2,3]){
+      const p=points[i],c=i<2?sillColor:headColor;
+      glass.push(p.x,p.y,p.z);
+      tints.push(c.r,c.g,c.b);
+     }
+     continue;
+    }
     if(!batches.has(color))batches.set(color,[]);
     const positions=batches.get(color);
     for(let i=1;i<points.length-1;i++){
@@ -17096,6 +17196,7 @@ function createViewer(host){
  // Group by material, independent of opening count. Keep decorative meshes
  // out of camera framing, report bounds and the wall and roof pick lists.
  for(const [color,positions] of infillBatches)formedSurface(positions,color,{infill:true});
+ if(glass.length)formedSurface(glass,null,{openingFill:true},tints);
  for(const [color,positions] of openingBatches)formedSurface(positions,color,{openingFill:true});
  const size=new THREE.Vector3();
  if(!bounds.isEmpty()){
