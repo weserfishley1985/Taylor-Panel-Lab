@@ -6,7 +6,7 @@ This is the agreed starting point for future development, not a claim of product
 
 Subsequent development is governed by `ROOF_PLANNER_ENGINEERING_STANDARD.md` (RPES). The historical Baseline 1.0 tag remains unchanged.
 
-- [Current app](https://weserfishley1985.github.io/Get-Your-Sheet-Together/)
+- [Current app](https://weserfishley1985.github.io/Taylor-Panel-Lab/)
 - Preserved application source: `62a9a3b6412c18aa73e6f97fc2129e7995288ee4`
 - Local checkpoint tag: `baseline-v1.0-2026-09-22`
 - Project-file format: version 2. This is separate from the Baseline 1.0 milestone name.

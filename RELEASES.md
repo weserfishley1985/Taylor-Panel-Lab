@@ -1,5 +1,11 @@
 # Release record
 
+## Taylor Panel Lab web address
+
+[Open Taylor Panel Lab](https://weserfishley1985.github.io/Taylor-Panel-Lab/). GitHub Pages serves the same app at a new path on the same host. The first snapshot matches the entire published tree at `weserfishley1985/Get-Your-Sheet-Together@21f82f1cb47e`. New shared links use this site. The offline planner's Google Maps test opens here too.
+
+Keep all previous planner, share and Woodcrafters entry points active. Project links depend on preserving the entire fragment in the browser. Keep the published binary files at their current paths and retain the previous repository for old direct downloads and recovery. The project format, calculations and map providers are unchanged.
+
 ## Taylor Panel Lab
 
 R1 presentation change requested by the owner. The new name appears on the planner, shared project pages, new reports, cut sheets, exported plans and default download names. The logo, slogan, project format, calculations and published URLs stay the same. The public Woodcrafters viewer retains its embedded model and previously published PDF. Older downloaded files keep their existing text.

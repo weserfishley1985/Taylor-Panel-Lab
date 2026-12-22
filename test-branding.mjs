@@ -41,6 +41,6 @@ for(const path of ['index.html','share/index.html','woodcrafters-24076/index.htm
   const html=read(path);
   assert.ok(html.includes('Taylor-Panel-Lab-panel-cuts.csv'),path);
   assert.ok(html.includes('Taylor-Panel-Lab-roof-plan.svg'),path);
-  assert.ok(html.includes('https://weserfishley1985.github.io/Get-Your-Sheet-Together/?google-test=1'),path);
+  assert.ok(html.includes('https://weserfishley1985.github.io/Taylor-Panel-Lab/?google-test=1'),path);
 }
 console.log('Planner, download, shared viewer and report branding passed.');
