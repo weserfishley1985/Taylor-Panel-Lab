@@ -1,5 +1,12 @@
 # Release record
 
+## White company logo on dark headers
+
+R1 screen styling. The Taylor Metal Products symbol, divider and lettering appear white with a transparent background. Only the company mark receives the filter. The original PNG, adjacent Taylor Panel Lab building logo, navigation, reports, model and shared links are unchanged.
+
+- Checked the workspace, both shared projects, the downloaded planner, desktop and phone. All 58 local suites passed. Fresh imports of the original ten-sheet PDF retained 43 opening matches and unchanged panel cuts across desktop, phone and fallback.
+- Restore the four HTML pages from `cde781d9c6ab58abbf24bb71ba1d575517eba05d` for the previous blue-on-white header. Project format remains v16.
+
 ## Taylor Metal Products and Taylor Panel Lab header
 
 R1 screen branding. The supplied blue Taylor Metal Products logo appears in the upper left, immediately before the existing building and Taylor Panel Lab wordmark. A white backing maintains contrast with the dark header. The download embeds the PNG. The shared project viewers and module page use the same file from the assets folder.
