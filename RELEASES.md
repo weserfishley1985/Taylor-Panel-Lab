@@ -1,5 +1,13 @@
 # Release record
 
+## Amber gradients for Taylor Panel Lab
+
+R1 screen styling only. The workspace, planner, shared viewers and dialogs use charcoal backgrounds, warm amber gradients and light selected tabs. Darker button edges preserve label contrast. The drawing area, material samples, model lighting, report pages, project format v16 and existing links stay unchanged.
+
+- Only the screen styles inside `lab-theme` changed in the four HTML files. Keep these styles synchronized across the standalone planner, module page and both shared viewers. Restore those pages from `15cb1a4c31dbb064f3c49bf38328e0271b14549b` to return to the previous appearance.
+- Verified 11 interface states on desktop and phone against the prior version with no changes to 2,056 measured element rectangles. Checked responsive layouts from 320 to 1,440 pixels, project quotes, reports, both shared projects and the downloaded planner.
+- The nine opening and cut-list suites passed on the source and all three bundled pages. All 58 local suites passed. Fresh desktop, phone and fallback imports of the original ten-sheet drawing matched 43 styles. Saving, reopening and exporting preserved the openings and cuts.
+
 ## Window and sliding door release check
 
 Verification only. The planner, layout, project files, shared links and calculation code are unchanged. The recovery point is revision `a7612c4e02a509f5844718af9bfe7e21a4070574` (project format v16). Revert the check commit to remove the checks.
