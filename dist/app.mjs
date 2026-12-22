@@ -965,7 +965,9 @@ function showDialog(title,html){
  if($('#panelSchedule')||$('#wallCutSheetView')){
   const building=$('img.brand-mark').cloneNode(false);
   building.className='cut-logo';
-  heading.prepend(building);
+  const company=$('img.tmp-logo').cloneNode(false);
+  company.className='cut-company';
+  heading.prepend(company,building);
  }
  $('#dialog').showModal();
 }$('#closeDialog').onclick=()=>$('#dialog').close();

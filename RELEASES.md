@@ -1,5 +1,14 @@
 # Release record
 
+## Company logo on PDF reports and cut lists
+
+R1 report and cut-list presentation. The white Taylor Metal Products mark sits on a charcoal background beside the building in each generated page header. The same artwork leads the combined, roof and wall cut lists and wall cut sheets. Source drawings, plain CSV exports, project format v16 and existing URLs are unchanged.
+
+- Compared 13 downloaded and printed PDFs against earlier output. All 67 pages retained their text and pagination. Checked printing with background graphics disabled, printable packets, and cut dialogs at 320, 390 and 1540 px.
+- Checked both shared projects and the offline planner locally. All 53 Woodcrafters takeoff pages retained their body content, date and embedded model. The revised PDF reopened in the planner. All ten appended Steele drawing pages rendered identically.
+- All 58 local suites and the opening checks passed. Fresh drawing imports preserved the accepted Woodcrafters cuts and all 43 Steele opening matches on desktop, phone and fallback.
+- Restore these pages, source files and the Woodcrafters takeoff from `dd24907a81a99643c50e235182393ceae0ebd3d2` to roll back. GitHub Pages deployment is tracked separately on the release commit.
+
 ## White company logo on dark headers
 
 R1 screen styling. The Taylor Metal Products symbol, divider and lettering appear white with a transparent background. Only the company mark receives the filter. The original PNG, adjacent Taylor Panel Lab building logo, navigation, reports, model and shared links are unchanged.

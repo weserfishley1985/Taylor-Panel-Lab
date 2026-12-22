@@ -762,12 +762,14 @@ svg.leaflet-image-layer.leaflet-interactive path {
 #panelSchedule button[aria-pressed=true],#panelSchedule .cl-filters button:hover{background:#143f55;border-color:#53c9f0}
 #dialogTitle:has(.cut-logo){display:flex;align-items:center;gap:12px}
 #dialogTitle .cut-logo{display:block;width:82px;height:auto;flex:none}
+#dialogTitle .cut-company{display:block;flex:none;width:118px;height:50px;object-fit:cover;filter:brightness(0) invert(1)}
 #panelSchedule .cl-files{display:flex;gap:8px}
 #panelSchedule .cl-files button{flex:auto;white-space:nowrap}
 #panelSchedule .cl-pdf,#panelSchedule .cl-export:only-child{color:#082840;background:#68d9fa;font-weight:700}
 @media(max-width:520px){
- #dialogTitle:has(.cut-logo){font-size:18px;gap:7px}
- #dialogTitle .cut-logo{width:58px}
+ #dialogTitle:has(.cut-logo){font-size:18px;gap:6px 8px;flex-wrap:wrap}
+ #dialogTitle .cut-logo{width:44px}
+ #dialogTitle .cut-company{width:76px;height:32px}
  #panelSchedule .cl-files button{white-space:normal;padding:8px 5px}
 }
 #panelSchedule .cl-title{margin:18px 0 4px;font-size:1.1rem;font-weight:700}
@@ -4502,7 +4504,9 @@ function showDialog(title,html){
  if($('#panelSchedule')||$('#wallCutSheetView')){
   const building=$('img.brand-mark').cloneNode(false);
   building.className='cut-logo';
-  heading.prepend(building);
+  const company=$('img.tmp-logo').cloneNode(false);
+  company.className='cut-company';
+  heading.prepend(company,building);
  }
  $('#dialog').showModal();
 }$('#closeDialog').onclick=()=>$('#dialog').close();
@@ -16615,20 +16619,37 @@ const {wallPanelLayout}=use("wall-panels");
 const REPORT_APP='Taylor Panel Lab';
 const REPORT_TAGLINE='Plan your entire metal exterior in one place';
 
-// Scale the same building that appears in the header to print resolution.
-// A packet is a self-contained document, even when downloaded from a shared URL.
+// One self-contained image for the repeating print header and PDF pages.
+// Bake in the contrast so the white company mark survives background-free printing.
 let logoPng;
 async function reportLogoData(){
  if(logoPng)return logoPng;
- const original=document.querySelector('img.brand-mark');
- if(!original)throw Error('Building logo is unavailable.');
- await original.decode();
+ const company=document.querySelector('img.tmp-logo');
+ const building=document.querySelector('img.brand-mark');
+ if(!company||!building)throw Error('Report logos are unavailable.');
+ await Promise.all([company.decode(),building.decode()]);
  const canvas=document.createElement('canvas');
- canvas.width=320;
- canvas.height=Math.round(canvas.width*original.naturalHeight/original.naturalWidth);
+ const badge=960,gap=96,buildingWidth=640;
+ canvas.width=badge+gap+buildingWidth;
+ canvas.height=404;
  const ctx=canvas.getContext('2d');
  ctx.imageSmoothingQuality='high';
- ctx.drawImage(original,0,0,canvas.width,canvas.height);
+ // The original company PNG has transparent margins above and below the artwork.
+ const w=badge-100,h=w*company.naturalHeight/company.naturalWidth;
+ ctx.drawImage(company,(badge-w)/2,(canvas.height-h)/2,w,h);
+ ctx.globalCompositeOperation='source-in';
+ ctx.fillStyle='#fff';
+ ctx.fillRect(0,0,badge,canvas.height);
+ ctx.globalCompositeOperation='destination-over';
+ ctx.fillStyle='#191b22';
+ ctx.beginPath();
+ if(ctx.roundRect)ctx.roundRect(0,0,badge,canvas.height,28);
+ else ctx.rect(0,0,badge,canvas.height);
+ ctx.fill();
+ ctx.fillStyle='#fff';
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.globalCompositeOperation='source-over';
+ ctx.drawImage(building,badge+gap,0,buildingWidth,canvas.height);
  logoPng=canvas.toDataURL('image/png');
  return logoPng;
 }
@@ -16637,7 +16658,7 @@ async function reportLogoData(){
 // outer row must be allowed to break, even when individual cut rows cannot.
 const REPORT_HEADER_CSS=`
 .report-head{box-sizing:border-box;display:flex;gap:12px;align-items:center;padding-bottom:8px;border-bottom:2px solid #006d77;margin-bottom:16px}
-.report-head .report-logo{display:block;flex:none;width:76px;height:auto}
+.report-head .report-logo{display:block;flex:none;width:202px;height:auto}
 .report-head strong{font:700 18px/1.25 Arial,sans-serif;color:#006d77}
 .report-head small{display:block;font:400 12px/1.4 Arial,sans-serif;color:#466276}
 table.report-frame{width:100%;table-layout:fixed;margin:0;border-spacing:0;border-collapse:collapse}
@@ -16647,7 +16668,7 @@ table.report-frame>thead{display:table-header-group;break-inside:avoid}
 @media print{.report-head{margin-bottom:12px;print-color-adjust:exact}}`;
 function reportFrame(logo,content){
  const image=/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)?
-  '<img class="report-logo" alt="" width="76" height="48" src="'+logo+'">':'';
+  '<img class="report-logo" alt="Taylor Metal Products" width="202" height="48" src="'+logo+'">':'';
  return '<table class="report-frame" role="presentation"><thead><tr><td><div class="report-head">'+image+'<strong>'+REPORT_APP+'<small>'+REPORT_TAGLINE+'</small></strong></div></td></tr></thead><tbody><tr><td>'+content+'</td></tr></tbody></table>';
 }
 async function printDocument(win,html){
@@ -24718,7 +24739,8 @@ async function buildProjectFile(input,mode,includePlans,progress){
  const doc=await lib.PDFDocument.create();
  // One image resource for every generated page. Appended drawings stay untouched.
  const logo=await doc.embedPng(await reportLogoData());
- const mark=logo.scaleToFit(50,31);
+ const mark=logo.scaleToFit(131,31);
+ const brandX=Math.round(40+mark.width+9);
  let editable=false;
  if(mode==='full'){
   // A sanitized copy keeps the report useful without publishing the workspace.
@@ -24791,9 +24813,9 @@ async function buildProjectFile(input,mode,includePlans,progress){
   sheet=doc.addPage([612,792]);labels.push(category);
   rect(0,0,612,5,C.teal);
   sheet.drawImage(logo,{x:40,y:792-9-mark.height,...mark});
-  txt(REPORT_APP,98,12,13,{color:C.teal,bold:true});
-  txt(String(category).toUpperCase(),572,15.28,9,{bold:true,color:C.muted,align:'right',maxWidth:300});
-  txt(REPORT_TAGLINE,98,29,8.6,{color:C.muted});
+  txt(REPORT_APP,brandX,12,13,{color:C.teal,bold:true});
+  txt(String(category).toUpperCase(),572,15.28,9,{bold:true,color:C.muted,align:'right',maxWidth:228});
+  txt(REPORT_TAGLINE,brandX,29,8.6,{color:C.muted});
   line(40,44,572,44);
   txt(name,40,58,25,{bold:true,maxWidth:530});
   return sheet;

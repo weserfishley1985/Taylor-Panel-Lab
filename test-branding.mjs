@@ -6,8 +6,7 @@ const read=file=>readFileSync(new URL(file,import.meta.url),'utf8');
 const building=readFileSync(new URL('assets/building.png',import.meta.url));
 const company=readFileSync(new URL('assets/tmp-logo.png',import.meta.url));
 assert.equal(company.subarray(1,4).toString(),'PNG');
-// Company artwork leads the screen header. The building stays the report
-// and cut-sheet logo. Confirm both marks on each shared and offline page.
+// Company artwork precedes the building on each shared and offline page.
 for(const [file,count] of [['dist/index.html',1],['index.html',1],['share/index.html',3],['woodcrafters-24076/index.html',3]]){
   const html=read(file);
   const src=file==='index.html'?'data:image/png;base64,'+company.toString('base64'):'../assets/tmp-logo.png';
@@ -51,6 +50,9 @@ for (const path of ['maps-test.html','panel-test.html','tests/planner-startup.ht
 for(const path of ['index.html','share/index.html','woodcrafters-24076/index.html']){
   const html=read(path);
   assert.ok(html.includes('Taylor-Panel-Lab-panel-cuts.csv'),path);
+  assert.ok(html.includes('heading.prepend(company,building)'),path);
+  assert.ok(html.includes('doc.embedPng(await reportLogoData())'),path);
+  assert.ok(html.includes('class="report-logo" alt="Taylor Metal Products"'),path);
   assert.ok(html.includes('Taylor-Panel-Lab-roof-plan.svg'),path);
   assert.ok(html.includes('https://weserfishley1985.github.io/Taylor-Panel-Lab/?google-test=1'),path);
 }

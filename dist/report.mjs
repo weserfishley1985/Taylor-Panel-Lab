@@ -5,20 +5,37 @@ import {wallPanelLayout} from './wall-panels.mjs';
 export const REPORT_APP='Taylor Panel Lab';
 export const REPORT_TAGLINE='Plan your entire metal exterior in one place';
 
-// Scale the same building that appears in the header to print resolution.
-// A packet is a self-contained document, even when downloaded from a shared URL.
+// One self-contained image for the repeating print header and PDF pages.
+// Bake in the contrast so the white company mark survives background-free printing.
 let logoPng;
 export async function reportLogoData(){
  if(logoPng)return logoPng;
- const original=document.querySelector('img.brand-mark');
- if(!original)throw Error('Building logo is unavailable.');
- await original.decode();
+ const company=document.querySelector('img.tmp-logo');
+ const building=document.querySelector('img.brand-mark');
+ if(!company||!building)throw Error('Report logos are unavailable.');
+ await Promise.all([company.decode(),building.decode()]);
  const canvas=document.createElement('canvas');
- canvas.width=320;
- canvas.height=Math.round(canvas.width*original.naturalHeight/original.naturalWidth);
+ const badge=960,gap=96,buildingWidth=640;
+ canvas.width=badge+gap+buildingWidth;
+ canvas.height=404;
  const ctx=canvas.getContext('2d');
  ctx.imageSmoothingQuality='high';
- ctx.drawImage(original,0,0,canvas.width,canvas.height);
+ // The original company PNG has transparent margins above and below the artwork.
+ const w=badge-100,h=w*company.naturalHeight/company.naturalWidth;
+ ctx.drawImage(company,(badge-w)/2,(canvas.height-h)/2,w,h);
+ ctx.globalCompositeOperation='source-in';
+ ctx.fillStyle='#fff';
+ ctx.fillRect(0,0,badge,canvas.height);
+ ctx.globalCompositeOperation='destination-over';
+ ctx.fillStyle='#191b22';
+ ctx.beginPath();
+ if(ctx.roundRect)ctx.roundRect(0,0,badge,canvas.height,28);
+ else ctx.rect(0,0,badge,canvas.height);
+ ctx.fill();
+ ctx.fillStyle='#fff';
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.globalCompositeOperation='source-over';
+ ctx.drawImage(building,badge+gap,0,buildingWidth,canvas.height);
  logoPng=canvas.toDataURL('image/png');
  return logoPng;
 }
@@ -27,7 +44,7 @@ export async function reportLogoData(){
 // outer row must be allowed to break, even when individual cut rows cannot.
 export const REPORT_HEADER_CSS=`
 .report-head{box-sizing:border-box;display:flex;gap:12px;align-items:center;padding-bottom:8px;border-bottom:2px solid #006d77;margin-bottom:16px}
-.report-head .report-logo{display:block;flex:none;width:76px;height:auto}
+.report-head .report-logo{display:block;flex:none;width:202px;height:auto}
 .report-head strong{font:700 18px/1.25 Arial,sans-serif;color:#006d77}
 .report-head small{display:block;font:400 12px/1.4 Arial,sans-serif;color:#466276}
 table.report-frame{width:100%;table-layout:fixed;margin:0;border-spacing:0;border-collapse:collapse}
@@ -37,7 +54,7 @@ table.report-frame>thead{display:table-header-group;break-inside:avoid}
 @media print{.report-head{margin-bottom:12px;print-color-adjust:exact}}`;
 export function reportFrame(logo,content){
  const image=/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)?
-  '<img class="report-logo" alt="" width="76" height="48" src="'+logo+'">':'';
+  '<img class="report-logo" alt="Taylor Metal Products" width="202" height="48" src="'+logo+'">':'';
  return '<table class="report-frame" role="presentation"><thead><tr><td><div class="report-head">'+image+'<strong>'+REPORT_APP+'<small>'+REPORT_TAGLINE+'</small></strong></div></td></tr></thead><tbody><tr><td>'+content+'</td></tr></tbody></table>';
 }
 export async function printDocument(win,html){
