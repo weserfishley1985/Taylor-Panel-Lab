@@ -43,7 +43,7 @@ export function setupWallPanelControls({getState,checkpoint,render,showDialog,vi
   onApply({profile,panelType,gauge,width,maxLength,allowance,color,colorName,panStyle}){
    const state=getState(),prior=settings();
    const next={...prior,width,maxLength,allowance,color,colorName};
-   if(next.offsetInches)next.offsetInches=panelShift(next.offsetInches,width);
+   if(next.offsetInches)next.offsetInches=panelShift(next.offsetInches,width,next.overrides);
    if(profile){
     next.profileId=profile.id;
     delete next.panelType;
@@ -117,7 +117,7 @@ export function setupWallPanelControls({getState,checkpoint,render,showDialog,vi
     totals.hidden=false;
     const reviews=layout.rows.filter(r=>r.cutReview).length;
     const messages=[];
-    if(layout.oversize)messages.push(layout.oversize+(layout.oversize===1?' panel exceeds ':' panels exceed ')+layout.settings.maxLength+' ft.');
+    if(layout.oversize)messages.push(layout.oversize+(layout.oversize===1?' panel exceeds ':' panels exceed ')+(layout.rows.some(r=>r.settings.maxLength!==layout.settings.maxLength)?'the selected length limit.':layout.settings.maxLength+' ft.'));
     if(reviews)messages.push(reviews+(reviews===1?' wall needs':' walls need')+' review. Check quantities by wall.');
     warning.hidden=!messages.length;
     warning.textContent=messages.join(' ');

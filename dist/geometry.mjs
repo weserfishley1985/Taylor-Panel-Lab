@@ -98,10 +98,23 @@ export function panelLead(settings,sign=1){
  return cut<1e-6||width-cut<1e-6?0:cut;
 }
 
+// A local product replaces its entire specification (including a custom
+// profile with no catalog ID). Seam movement and grouping remain project-wide.
+export function roofPanelSettings(face,settings){
+ if(!face.panelSettings)return settings;
+ return {...face.panelSettings,offsetInches:settings.offsetInches||0,
+  groupPanelLengths:settings.groupPanelLengths===true};
+}
+
 export function panelLayout(face, origin, settings) {
+  if(face.covering)return [];
+  return layoutStrips(face,planeData(face,origin),roofPanelSettings(face,settings));
+}
+
+function layoutStrips(face, data, settings) {
   // Retain non-panel surfaces in the 3D envelope and gross measurements.
-  if(face.covering==='membrane'||face.covering==='deck')return [];
-  const data = planeData(face, origin), poly = data.uv;
+  if(face.covering)return [];
+  const poly = data.uv;
   const width = settings.width / 12 * FT, factor = slopeFactor(face.pitch);
   const allowance = settings.allowance / 12 * FT;
   const lo = Math.min(...poly.map(p => p.x)), hi = Math.max(...poly.map(p => p.x));
@@ -126,4 +139,14 @@ export function panelLayout(face, origin, settings) {
   for (const panel of panels) panel.orderArea = panel.length * settings.width / 12;
   return panels;
 }
-export function summarize(faces,origin,settings){const rows=faces.map(f=>({face:f,...planeData(f,origin),panels:panelLayout(f,origin,settings)}));const all=rows.flatMap(r=>r.panels);return {rows,metalSurface:rows.reduce((a,r)=>a+(r.face.covering?0:r.surface),0)/FT**2,flat:rows.reduce((a,r)=>a+r.flat,0)/FT**2,surface:rows.reduce((a,r)=>a+r.surface,0)/FT**2,count:all.length,orderArea:all.reduce((a,r)=>a+r.orderArea,0),oversize:all.filter(p=>p.oversize).length,longest:Math.max(0,...all.map(p=>p.length))};}
+export function summarize(faces,origin,settings){
+ const rows=faces.map(face=>{
+  const effective=roofPanelSettings(face,settings),data=planeData(face,origin);
+  return {face,...data,settings:effective,panels:layoutStrips(face,data,effective)};
+ });
+ const all=rows.flatMap(r=>r.panels);
+ return {rows,metalSurface:rows.reduce((a,r)=>a+(r.face.covering?0:r.surface),0)/FT**2,
+  flat:rows.reduce((a,r)=>a+r.flat,0)/FT**2,surface:rows.reduce((a,r)=>a+r.surface,0)/FT**2,
+  count:all.length,orderArea:all.reduce((a,r)=>a+r.orderArea,0),oversize:all.filter(p=>p.oversize).length,
+  longest:Math.max(0,...all.map(p=>p.length))};
+}

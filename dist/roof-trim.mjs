@@ -61,16 +61,18 @@ export function addRoofOverhang(faces,origin,faceId,edgeIndex,inches){
  return next;
 }
 // An exterior roof edge may sit flush with the wall panels or beyond them at an overhang.
-function wallClearance(a,b,walls,ribHeight) {
+function wallClearance(a,b,walls) {
  const dx=b.x-a.x,dy=b.y-a.y,span=Math.hypot(dx,dy);
+ let clearance=.002;
  for(const wall of walls){
   const signedDistance=p=>((p.x-a.x)*dy-(p.y-a.y)*dx)/span;
   if(Math.max(Math.abs(signedDistance(wall.a)),Math.abs(signedDistance(wall.b)))>.005)continue;
   const station=p=>((p.x-a.x)*dx+(p.y-a.y)*dy)/span;
   const range=[station(wall.a),station(wall.b)].sort((x,y)=>x-y);
-  if(Math.min(range[1],span)-Math.max(range[0],0)>.005)return ribHeight+.004;
+  // One trim run may span walls with different profiles.
+  if(Math.min(range[1],span)-Math.max(range[0],0)>.005)clearance=Math.max(clearance,wall.ribHeight+.004);
  }
- return .002;
+ return clearance;
 }
 
 function exteriorTrim(state,settings) {
@@ -83,9 +85,9 @@ function exteriorTrim(state,settings) {
   occurrences.set(key,(occurrences.get(key)||0)+1);
  });
  const walls=getWalls(state);
- const wallRib=(getPanelProfile(state.wallPanels?.profileId,'wall')?.height||0)*inch;
- const roofRib=(getPanelProfile(state.settings?.profileId,'roof')?.height||0)*inch;
+ for(const wall of walls)wall.ribHeight=(getPanelProfile((wall.panelSettings||state.wallPanels)?.profileId,'wall')?.height||0)*inch;
  for(const face of state.faces){
+  const roofRib=(getPanelProfile((face.panelSettings||state.settings)?.profileId,'roof')?.height||0)*inch;
   const data=planeData(face,state.origin),pts=data.points;
   const winding=Math.sign(pts.reduce((sum,p,i)=>sum+cross(p,pts[(i+1)%pts.length]),0));
   let triangles;
@@ -96,7 +98,7 @@ function exteriorTrim(state,settings) {
    if(span<1e-8)continue;
    const dx=(b.x-a.x)/span,dy=(b.y-a.y)/span,nx=dy*winding,ny=-dx*winding;
    const za=data.height(a),zb=data.height(b),length=Math.hypot(span,zb-za)/FT;
-   const clearance=wallClearance(a,b,walls,wallRib);
+   const clearance=wallClearance(a,b,walls);
    const p=(v,z,out)=>({x:v.x+nx*out,y:v.y+ny*out,z});
    const surf=points=>({faceId:face.id,points});
    const front=(out,top,drop)=>surf([p(a,za+top,out),p(b,zb+top,out),p(b,zb-drop,out),p(a,za-drop,out)]);

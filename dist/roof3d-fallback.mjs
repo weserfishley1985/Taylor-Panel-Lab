@@ -31,12 +31,47 @@ export function createViewer(host){
  const projected=(x,y,z)=>{const c=Math.cos(view.theta),s=Math.sin(view.theta),rx=z*s-x*c,depth=x*s+z*c;return {x:rx,y:-depth*view.tilt-y,depth}};
  const point=(x,y,z)=>{const p=projected(x,y,z);return [p.x,p.y]};
  const make=(tag,attrs={},text='')=>{const node=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [key,value]of Object.entries(attrs))node.setAttribute(key,value);node.textContent=text;return node};
+ let panelPicker=null,hovered=null;
+ const highlights=[];
+ function panelHit(element){
+  const cell=element.closest('[data-wall-id],[data-roof-id]');
+  if(!cell||cell.getAttribute('data-finish')==='masonry')return null;
+  const roof=cell.getAttribute('data-roof-id');
+  return roof?{kind:'roof',id:roof}:{kind:'wall',id:cell.getAttribute('data-wall-id')};
+ }
+ function paintPicker(){
+  for(const {kind,id,node} of highlights){
+   const selected=panelPicker?.kind===kind&&panelPicker.ids.has(id);
+   const over=hovered?.kind===kind&&hovered.id===id;
+   node.setAttribute('visibility',selected||over?'visible':'hidden');
+   node.setAttribute('fill-opacity',selected?.45:.24);
+  }
+ }
+ function setPanelPicker(on,callback,selection){
+  if(!on&&!panelPicker)return;
+  const toggle=Boolean(on)!==Boolean(panelPicker);
+  panelPicker=on?{callback,kind:selection?.kind,ids:new Set(selection?.ids)}:null;
+  hovered=null;
+  setFocus(focusMode);
+  if(toggle&&state)redraw();
+  else paintPicker();
+ }
+ function hoverPanel(next){
+  if(next?.id===hovered?.id&&next?.kind===hovered?.kind)return;
+  hovered=next;
+  paintPicker();
+ }
+ host.addEventListener('pointermove',e=>{
+  if(panelPicker&&!drag&&e.pointerType!=='touch')hoverPanel(panelHit(e.target));
+ });
+ host.addEventListener('pointerleave',()=>hoverPanel(null));
  let cached=null;
  function geometry(){
   if(cached)return cached;
   const faces=summary.rows.map(row=>{
    const data=planeData(row.face,state.origin);
-   return {row,data,postSides:porchPostSides(row.face,data)};
+   const settings=row.settings||state.settings;
+   return {row,data,settings,roof:sections(settings,'roof'),postSides:porchPostSides(row.face,data)};
   });
   const walls=wallPanelLayout(state),winding=new Map();
   const parts=state.building?.parts||(state.building?.footprint?[state.building]:[]);
@@ -73,7 +108,7 @@ export function createViewer(host){
     if(facets.length)fills.set(opening,facets);
    }
   }
-  cached={faces,walls,winding,trims,wallTrim,roofTrim,fills,roof:sections(state.settings,'roof'),wallSections,mesh:new Map()};
+  cached={faces,walls,winding,trims,wallTrim,roofTrim,fills,wallSections,mesh:new Map()};
   return cached;
  }
  function update(nextState,nextSummary,nextPanels,reset=false){cached=null;state=nextState;summary=nextSummary;showPanels=nextPanels;redraw(reset);}
@@ -90,6 +125,14 @@ export function createViewer(host){
   const frameWidth=width*.84,frameHeight=height*.73;
   const svg=make('svg',{viewBox:'0 0 '+width+' '+height,preserveAspectRatio:'xMidYMid meet',role:'img','aria-label':'Compatibility 3D roof preview'}),all=[];
   const model=geometry(),faces=model.faces;
+  highlights.length=0;hovered=null;
+  // Draw selection in the owner's depth-sorted job, above the formed seams
+  // and below windows and trim, without adding any new pointer targets.
+  function highlight(kind,id,d){
+   const node=make('path',{d,fill:'#ffad24',stroke:'#ffcc54','stroke-width':1.5,'pointer-events':'none'});
+   highlights.push({kind,id,node});
+   svg.append(node);
+  }
   for(const {data} of faces)for(const p of data.points){all.push(point(p.x,0,-p.y),point(p.x,data.height(p),-p.y))}
   for(const part of state.building?.parts||(state.building?.footprint?[state.building]:[]))for(const geo of part.footprint){const p=project(geo,state.origin);all.push(point(p.x,0,-p.y),point(p.x,part.wallHeight*FT,-p.y))}
   for(const wall of model.walls.rows)for(const p of [wall.a,wall.b])all.push(point(p.x,0,-p.y),point(p.x,wall.height*FT,-p.y));
@@ -204,7 +247,7 @@ export function createViewer(host){
    }
    openingDefs.append(clip);
    const infill=opening.kind==='Infill';
-   const layers=make('g',{'data-opening-fill':opening.kind,'pointer-events':infill?'visiblePainted':'none','clip-path':'url(#'+id+')'});
+   const layers=make('g',{'data-opening-fill':opening.kind,'pointer-events':infill||panelPicker?'visiblePainted':'none','clip-path':'url(#'+id+')'});
    layers.append(make('polygon',{points:outline,fill:infill?'#75462d':'#385765'}));
    const faces=facets.map(({points,color,glass})=>({
     z:points.reduce((sum,p)=>sum+depth(p.x,p.y,p.z),0)/points.length,
@@ -268,6 +311,12 @@ export function createViewer(host){
     }
    }else{for(const cell of row.cells)drawCell(cell,null);}
 
+   if(panelPicker&&row.cells.length){
+    const cells=row.cells.map(cell=>wallCellCorners(cell).map(([x,z])=>{
+     const p=wallPoint(row,x,z);return screen(point(p.x,p.y,p.z));
+    }));
+    highlight('wall',row.id,cells.map(points=>'M'+points.join('L')+'Z').join(''));
+   }
    for(const opening of row.openings){
     const corners=openingCorners(opening);
     const points=[...corners,corners[0]].map(([x,z])=>{
@@ -280,7 +329,7 @@ export function createViewer(host){
    }
    drawTrim(model.wallTrim.get(row.id));
   }});}
-  for(const {row,data,postSides} of faces){
+  for(const {row,data,postSides,settings,roof} of faces){
    const shape=data.points.map(p=>projected(p.x,data.height(p),-p.y));
    const z=data.points.reduce((sum,p)=>sum+depth(p.x,data.height(p),-p.y),0)/Math.max(1,data.points.length);
    for(const side of postSides){
@@ -297,10 +346,12 @@ export function createViewer(host){
    const upper=upperRoofs.has(row.face.id) && view.tilt>row.face.pitch/12;
    const plain=plainRoofColor(row.face);
    jobs.push({depth:upper ? -Infinity : z,draw:()=>{
-   svg.append(make('polygon',{points:shape.map(p=>screen([p.x,p.y])).join(' '),'data-roof-id':row.face.id,fill:plain||state.settings.color,stroke:'#d5f2ff','stroke-width':2}));
+   const outline=shape.map(p=>screen([p.x,p.y]));
+   svg.append(make('polygon',{points:outline.join(' '),'data-roof-id':row.face.id,fill:plain||settings.color,stroke:'#d5f2ff','stroke-width':2}));
    const angle=row.face.bearing*Math.PI/180;
-   const formed=!plain&&showPanels&&row.panels.length&&drawMesh(row,model.roof,state.settings.color,state.settings.width,Math.cos(angle),Math.sin(angle),section=>roofPanelSurface(row,section,state.settings.width,triangulatePanelFace(row.uv)),Math.sin(angle),-row.face.pitch/12,-Math.cos(angle));
+   const formed=!plain&&showPanels&&row.panels.length&&drawMesh(row,roof,settings.color,settings.width,Math.cos(angle),Math.sin(angle),section=>roofPanelSurface(row,section,settings.width,triangulatePanelFace(row.uv)),Math.sin(angle),-row.face.pitch/12,-Math.cos(angle));
    if(!plain&&showPanels&&!formed)for(const panel of row.panels)svg.append(make('polyline',{points:[...panel.polygon,panel.polygon[0]].map(p=>screen(point(p.x,data.height(p)+.03,-p.y))).join(' '),fill:'none',stroke:'#c5e3e9','stroke-width':.8,'pointer-events':'none'}));
+   if(panelPicker)highlight('roof',row.face.id,'M'+outline.join('L')+'Z');
    drawTrim(model.roofTrim.get(row.face.id));}
   });}
   for(const cap of chimneyGroups(state))for(const face of cap.surfaces){
@@ -309,8 +360,14 @@ export function createViewer(host){
     points:face.map(p=>screen(point(p.x,p.z,-p.y))).join(' '),fill:'#ac7956',stroke:'#593d2e','stroke-width':.6}))});
   }
   jobs.sort((a,b)=>b.depth-a.depth);for(const job of jobs)job.draw();
+  if(panelPicker)paintPicker();
   svg.addEventListener('click',event=>{
    if(moved)return;
+   if(panelPicker){
+    const hit=panelHit(event.target);
+    if(hit)panelPicker.callback(hit.kind,hit.id);
+    return;
+   }
    const cell=event.target.closest('[data-wall-id]'),id=cell?.getAttribute('data-wall-id'),row=wallLayout.rows.find(r=>r.id===id);
    const p=svg.createSVGPoint();p.x=event.clientX;p.y=event.clientY;
    const local=p.matrixTransform(svg.getScreenCTM().inverse());
@@ -350,7 +407,7 @@ export function createViewer(host){
   new ResizeObserver(()=>{if(state&&!host.hidden)redraw();}).observe(host);
  }
  host.style.touchAction='none';host.addEventListener('pointerdown',event=>{drag={x:event.clientX,y:event.clientY};down={...drag};moved=false});host.addEventListener('pointermove',event=>{if(!drag||!state)return;if(!moved&&Math.hypot(event.clientX-down.x,event.clientY-down.y)<6)return;moved=true;view.theta-=(event.clientX-drag.x)*.012;view.tilt=Math.max(.08,Math.min(.7,view.tilt+(event.clientY-drag.y)*.002));drag={x:event.clientX,y:event.clientY};redraw()});host.addEventListener('pointerup',()=>drag=null);host.addEventListener('pointercancel',()=>drag=null);host.addEventListener('wheel',event=>{if(!state)return;event.preventDefault();zoomBy(Math.exp(event.deltaY*.001))},{passive:false});
- function setFocus(on){focusMode=Boolean(on);host.style.cursor=focusMode?'crosshair':'';}
+ function setFocus(on){focusMode=Boolean(on);host.style.cursor=focusMode||panelPicker?'crosshair':'';}
  function resetCamera(){if(state){view.theta=homeAngle;view.tilt=homeTilt;redraw(true);}}
  function zoomBy(factor){if(!state)return;view.zoom=Math.max(.45,Math.min(80,view.zoom/factor));redraw();}
  function getViewState(){return {...view,target:anchor?{x:anchor[0],y:anchor[1],z:anchor[2]}:view.target};}
@@ -361,5 +418,5 @@ export function createViewer(host){
   if(state)redraw();
  }
  function captureViews(){return []}
- return {update,projectTrim:p=>projection?.(p),pickTrim,setTrimSeams:layout=>paintJoints?.(layout),panelDrag:event=>beginShift?.(event),getViewState,setViewState,captureViews,setFocus,resetCamera,zoomBy};
+ return {update,projectTrim:p=>projection?.(p),pickTrim,setTrimSeams:layout=>paintJoints?.(layout),panelDrag:event=>beginShift?.(event),getViewState,setViewState,captureViews,setFocus,setPanelPicker,resetCamera,zoomBy};
 }

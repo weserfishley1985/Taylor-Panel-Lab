@@ -44,7 +44,7 @@ export function createViewer(host){
  function draw(force=false,width=0,height=0){if(host.hidden&&!force)return;const w=width||host.clientWidth||900,h=height||host.clientHeight||560;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.near=Math.max(.015,radius*.0005);camera.updateProjectionMatrix();camera.position.set(target.x+radius*Math.sin(phi)*Math.sin(theta),target.y+radius*Math.cos(phi),target.z+radius*Math.sin(phi)*Math.cos(theta));camera.lookAt(target);renderer.render(scene,camera);if(!force&&host.classList?.contains('moving-trim'))host.dispatchEvent(new Event('trim-view'))}
  renderer.domElement.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};renderer.domElement.setPointerCapture(e.pointerId)});renderer.domElement.addEventListener('pointermove',e=>{if(!drag)return;theta-=(e.clientX-drag.x)*.009;phi=Math.max(.06,Math.min(Math.PI/2-.025,phi+(e.clientY-drag.y)*.009));drag={x:e.clientX,y:e.clientY};draw()});renderer.domElement.addEventListener('pointerup',()=>drag=null);renderer.domElement.addEventListener('pointercancel',()=>drag=null);renderer.domElement.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(e.deltaY*.001))},{passive:false});const resizeObserver=new ResizeObserver(()=>draw());resizeObserver.observe(host);
  function zoomBy(factor){radius=boundRadius(radius*factor);draw();}
- function setFocus(on){focusMode=Boolean(on);renderer.domElement.style.cursor=focusMode?'crosshair':'';}
+ function setFocus(on){focusMode=Boolean(on);renderer.domElement.style.cursor=focusMode||panelPicker?'crosshair':'';}
  function resetCamera(){if(home)setViewState(home);}
  // Freeze the starting surface. Regenerating panels during a drag replaces
  // its mesh, and a window or an adjacent face may pass under the pointer.
@@ -105,10 +105,68 @@ export function createViewer(host){
   }
   if(redraw)draw();
  }
- let pickStart=null;
- renderer.domElement.addEventListener('pointerdown',e=>pickStart={x:e.clientX,y:e.clientY});
+ // Pick the original plane or wall cell, even for reference roofs with no ribs.
+ // Decorative profile meshes can contain thousands of triangles per surface.
+ let panelPicker=null,hovered=null,pickStart=null;
+ function panelHit(e){
+  const rect=renderer.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2),camera);
+  const bases=group.children.filter(o=>o.visible&&o.isMesh&&!o.userData.panelSkin&&
+   (o.userData.roof||o.userData.wall||o.userData.openingFill||o.userData.infill));
+  const hit=ray.intersectObjects(bases,false)[0]?.object.userData;
+  if(hit?.roof)return {kind:'roof',id:hit.roof.id};
+  if(hit?.wall&&!hit.masonry)return {kind:'wall',id:hit.wall.id};
+  return null;
+ }
+ const finishColors=new WeakMap();
+ const amber=new THREE.Color(0xffa619);
+ function paintPicker(active=panelPicker){
+  for(const obj of group.children){
+   const {wall,roof,masonry}=obj.userData;
+   if(!(wall||roof)||masonry||!obj.material.emissive)continue;
+   const kind=roof?'roof':'wall',id=(roof||wall).id;
+   const selected=active?.kind===kind&&active.ids.has(id);
+   const over=active&&hovered?.kind===kind&&hovered.id===id;
+   // Emission alone washes out on white membranes. Tint the diffuse finish
+   // as well, and restore the exact original before capturing any report.
+   const material=obj.material;
+   if(!finishColors.has(material))finishColors.set(material,material.color.clone());
+   material.color.copy(finishColors.get(material));
+   if(selected||over)material.color.lerp(amber,selected?.8:.39);
+   material.emissive.setHex(selected?0xc26d00:over?0x904700:0);
+  }
+ }
+ function setPanelPicker(on,callback,selection){
+  if(!on&&!panelPicker)return;
+  panelPicker=on?{callback,kind:selection?.kind,ids:new Set(selection?.ids)}:null;
+  hovered=null;pickStart=null;
+  setFocus(focusMode);
+  paintPicker();draw();
+ }
+ function hoverPanel(next){
+  if(next?.id===hovered?.id&&next?.kind===hovered?.kind)return;
+  hovered=next;
+  paintPicker();draw();
+ }
+ renderer.domElement.addEventListener('pointermove',e=>{
+  if(!panelPicker)return;
+  if(drag&&pickStart&&Math.hypot(e.clientX-pickStart.x,e.clientY-pickStart.y)>6)pickStart=null;
+  if(!drag&&e.pointerType!=='touch')hoverPanel(panelHit(e));
+ });
+ renderer.domElement.addEventListener('pointerleave',()=>hoverPanel(null));
+ renderer.domElement.addEventListener('pointercancel',()=>pickStart=null);
+ renderer.domElement.addEventListener('pointerdown',e=>{
+  hoverPanel(null);
+  pickStart=e.button===0?{x:e.clientX,y:e.clientY}:null;
+ });
  renderer.domElement.addEventListener('pointerup',e=>{
   if(!pickStart||Math.hypot(e.clientX-pickStart.x,e.clientY-pickStart.y)>6)return;
+   pickStart=null;
+   if(panelPicker){
+    const hit=panelHit(e);
+    if(hit)panelPicker.callback(hit.kind,hit.id);
+    return;
+   }
   const rect=renderer.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1),camera);
   const targets=group.children.filter(o=>o.isMesh&&(o.userData.roof||o.userData.wall));
@@ -186,22 +244,24 @@ export function createViewer(host){
  function update(state,summary,showPanels,reset){clear();
  const postTriangles=[];
  const enclosed=new Set((state.building?.parts||[]).filter(p=>p.stepped&&p.roofFaceIds?.length).flatMap(p=>p.roofFaceIds||[]));
- const profile=showPanels?getPanelProfile(state.settings.profileId,'roof'):null;
- const roofSection=panelSection(profile,state.settings.width,state.settings.panStyle);
+ hovered=null;
  const faceData=new Map(),joints=junctionReport(state.faces,state.origin),vertexJoints=vertexJunctionReport(state.faces,state.origin);
  const shared=new Set(joints.map(j=>seamKey(j.a,j.b)));
  for(const row of summary.rows){
  const data=planeData(row.face,state.origin);
  faceData.set(row.face.id,data);
  const plain=plainRoofColor(row.face);
- mesh(data.points,data,plain||state.settings.color,row.face);
+ const settings=row.settings||state.settings;
+ mesh(data.points,data,plain||settings.color,row.face);
  if(!state.trim?.fascia)fascia(data.points,data,shared);
  const to3=(p,offset=0)=>new THREE.Vector3(p.x,data.height(p)+offset,-p.y);
  line([...data.points,data.points[0]].map(p=>to3(p,.015)),0xbcefff);
  if(!plain&&showPanels&&row.panels.length){
+  const profile=getPanelProfile(settings.profileId,'roof');
+  const roofSection=panelSection(profile,settings.width,settings.panStyle);
   const contour=row.uv.map(p=>new THREE.Vector2(p.x,p.y));
   const formed=roofSection.length &&
-   formedSurface(roofPanelSurface(row,roofSection,state.settings.width,THREE.ShapeUtils.triangulateShape(contour,[])),state.settings.color,{roof:row.face,coverage:state.settings.width});
+   formedSurface(roofPanelSurface(row,roofSection,settings.width,THREE.ShapeUtils.triangulateShape(contour,[])),settings.color,{roof:row.face,coverage:settings.width,panelSkin:true});
   if(!formed)for(const panel of row.panels){
    line([...panel.polygon,panel.polygon[0]].map(p=>to3(p,.035)),panel.oversize?0xffb960:0xc5e3e9);
   }
@@ -258,7 +318,7 @@ export function createViewer(host){
  const wallSection=wallSections.get(sectionKey);
  const outward=row.outward||exterior.get(row.id)||1;
  masonrySurface(row,outward);
- const formed=wallSection.length && formedSurface(wallPanelSurface(row,wallSection,outward),settings.color,{wall:row,outward,coverage:settings.width});
+ const formed=wallSection.length && formedSurface(wallPanelSurface(row,wallSection,outward),settings.color,{wall:row,outward,coverage:settings.width,panelSkin:true});
  for(const cell of row.cells){const corners=wallCellCorners(cell).map(([x,z])=>wallPoint(row,x,z)),geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(corners.flatMap(p=>[p.x,p.y,p.z]),3));geometry.setIndex([0,1,2,0,2,3]);geometry.computeVertexNormals();const wall=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:settings.show?settings.color:0x8ba4ad,roughness:.8,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));wall.userData={wall:row,outward,coverage:settings.width};wall.castShadow=true;wall.receiveShadow=true;group.add(wall)}
  // At an overview scale the formed batten's short return can fall between pixels.
  // Trace its shadow at the coverage boundary, clipped to the installed cells.
@@ -321,6 +381,7 @@ export function createViewer(host){
  for(const [color,positions] of infillBatches)formedSurface(positions,color,{infill:true});
  if(glass.length)formedSurface(glass,null,{openingFill:true},tints);
  for(const [color,positions] of openingBatches)formedSurface(positions,color,{openingFill:true});
+ if(panelPicker)paintPicker();
  const size=new THREE.Vector3();
  if(!bounds.isEmpty()){
   bounds.getSize(size);
@@ -352,13 +413,14 @@ export function createViewer(host){
  function dispose(){resizeObserver.disconnect();clear();stoneMap?.dispose();renderer.dispose();renderer.domElement.remove();}
  function reportViews(){
   const details=group.children.filter(o=>o.userData.openingFill||o.userData.openingOutline);
-  if(!details.length)return captureViews();
+  if(panelPicker)paintPicker(null);
   for(const item of details)item.visible=Boolean(item.userData.openingOutline);
   try{return captureViews();}
   finally{
    for(const item of details)item.visible=Boolean(item.userData.openingFill);
-   draw();
+   if(panelPicker)paintPicker();
+   if(details.length||panelPicker)draw();
   }
  }
- return {update,projectTrim,pickTrim,setTrimSeams,panelDrag,getViewState,setViewState,captureViews:reportViews,setFocus,resetCamera,zoomBy,dispose};
+ return {update,projectTrim,pickTrim,setTrimSeams,panelDrag,getViewState,setViewState,captureViews:reportViews,setFocus,setPanelPicker,resetCamera,zoomBy,dispose};
 }

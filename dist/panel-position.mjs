@@ -11,9 +11,14 @@ export function panelBasis(roof,wall){
  return {kind:'wall',across:[dx/span,0,-dy/span],along:[0,1,0]};
 }
 
-// Shifting by a whole coverage gives the same pattern. Only pointer and
-// nudge input quantize to eighths. Preserve finer typed measurements.
-export function panelShift(inches,width){
+// With mixed widths a full panel shift on one face can move another face's
+// seams. Keep the physical offset and let panelLead wrap it per surface.
+function mixedWidths(width,surfaces){
+ return surfaces?.some(s=>!s.covering&&!s.reference&&
+  (s.panelSettings?.width??s.width??width)!==width);
+}
+export function panelShift(inches,width,surfaces){
+ if(mixedWidths(width,surfaces))return Number(Math.max(-120,Math.min(120,inches)).toFixed(5));
  const shift=Number((inches%width).toFixed(5));
  return Math.abs(shift)<1e-6||Math.abs(shift)>=width-1e-6?0:shift;
 }
@@ -48,16 +53,18 @@ export function setupPanelPosition({getState,getViewer,enter,preview,checkpoint,
  let side='roof',drag=null,frame=0;
  const key=()=>side==='roof'?'settings':'wallPanels';
  const settings=()=>side==='roof'?getState().settings:{...wallPanelDefaults,...getState().wallPanels};
- const offset=()=>panelShift(settings().offsetInches||0,settings().width);
+ const surfaces=(kind=side)=>kind==='roof'?getState().faces:getState().wallPanels?.overrides;
+ const offset=()=>panelShift(settings().offsetInches||0,settings().width,surfaces());
  function available(kind){
   const s=getState();
-  return kind==='roof'?s.faces.length>0:Boolean(s.walls?.length||s.building?.parts?.length||s.building?.footprint?.length);
+  return kind==='roof'?s.faces.some(f=>!f.covering):Boolean(s.walls?.length||s.building?.parts?.length||s.building?.footprint?.length);
  }
  function show(value=offset()){
   const width=settings().width;
   if(document.activeElement!==input||drag)input.value=value;
   track.style.backgroundPositionX=(value/width*100/3)+'%';
-  help.textContent='Drag the model panels or this strip · All '+(side==='roof'?'roof':'wall')+' panels · '+width+'″ coverage';
+  const coverage=mixedWidths(width,surfaces())?'Mixed widths · ±120″ limit':width+'″ coverage';
+  help.textContent='Drag the model panels or this strip · All '+(side==='roof'?'roof':'wall')+' panels · '+coverage;
   for(const tab of box.querySelectorAll('[data-side]')){
    tab.disabled=!available(tab.dataset.side);
    tab.setAttribute('aria-pressed',String(tab.dataset.side===side));
@@ -67,7 +74,7 @@ export function setupPanelPosition({getState,getViewer,enter,preview,checkpoint,
  function refresh(){
   for(const kind of ['roof','wall']){
    const s=kind==='roof'?getState().settings:getState().wallPanels;
-   const shift=s?.offsetInches?panelShift(s.offsetInches,s.width):0;
+   const shift=s?.offsetInches?panelShift(s.offsetInches,s.width,surfaces(kind)):0;
    shortcuts[kind].textContent='Move '+kind+' panels'+(shift?' · '+shift+'″':'');
    shortcuts[kind].disabled=!available(kind);
   }
@@ -102,14 +109,18 @@ export function setupPanelPosition({getState,getViewer,enter,preview,checkpoint,
  }
  function apply(value){
   if(drag||!Number.isFinite(value)){input.value=offset();return;}
-  value=panelShift(value,settings().width);
+  if(Math.abs(value)>120&&mixedWidths(settings().width,surfaces())){
+   input.value=offset();
+   return toast('For mixed panel widths, enter a shift between −120 and 120 inches.');
+  }
+  value=panelShift(value,settings().width,surfaces());
   input.value=value;
   if(value===offset()){show();return;}
   const state=getState(),next=withShift(value);
   try{
    if(side==='roof'){
     const result=summarize(next.faces,next.origin,next.settings);
-    if(result.rows.some(r=>!r.panels.length))throw Error('Check the roof width and panel limit before moving panels.');
+    if(result.rows.some(r=>!r.face.covering&&!r.panels.length))throw Error('Check the roof width and panel limit before moving panels.');
    }else wallPanelLayout(next);
   }catch(error){toast(error.message);input.value=offset();render();return;}
   checkpoint();
@@ -144,7 +155,7 @@ export function setupPanelPosition({getState,getViewer,enter,preview,checkpoint,
   const distance=drag.delta(x,y);
   if(!Number.isFinite(distance))return;
   const delta=Math.hypot(x-drag.startX,y-drag.startY)<2?0:Math.round(distance*8)/8;
-  const value=panelShift(drag.start+delta,settings().width);
+  const value=panelShift(drag.start+delta,settings().width,surfaces());
   if(value===drag.value)return;
   drag.value=value;
   show(value);

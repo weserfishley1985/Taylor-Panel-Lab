@@ -65,7 +65,6 @@ function addCaps(state,settings,parts,warnings){
    physical.get(line).push(side);
   });
  }
- const clearance=panelLift(state.settings,'roof');
  const same=(a,b)=>a.lat===b.lat&&a.lng===b.lng;
  for(const group of seams.values()){
   if(!group.some(o=>o.type==='Ridge'))continue;
@@ -91,7 +90,9 @@ function addCaps(state,settings,parts,warnings){
   if([a,b].some(p=>Math.abs(u.data.height(p)-v.data.height(p))>.001)){
    warnings.push(detail+' has different roof heights. Solve the ridge before adding its cap.');continue;
   }
-  const lift=clearance*Math.max(...owners.map(o=>Math.hypot(1,o.face.pitch/12)));
+  // Both wings must meet at one height and clear the taller of the two ribs.
+  const lift=Math.max(...owners.map(({face})=>
+   panelLift(face.panelSettings||state.settings,'roof')*Math.hypot(1,face.pitch/12)));
   const wings=owners.map(owner=>ridgeWing(owner,a,b,settings.ridgeWing*inch,lift));
   if(wings.some(w=>!w?.surfaces.length)||wings[0].nx*wings[1].nx+wings[0].ny*wings[1].ny>-.999){
    warnings.push(detail+' needs two opposing roof planes sloping away from the ridge.');continue;

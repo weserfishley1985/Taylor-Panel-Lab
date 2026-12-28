@@ -1,4 +1,5 @@
 import {getWalls} from './walls.mjs';
+import {setRoofMaterial} from './section-panels.mjs';
 import {PANEL_CATALOG,getPanelProfile,panChoices} from './panel-catalog.mjs';
 
 const inches=n=>n.toLocaleString('en-US',{maximumFractionDigits:3})+'″';
@@ -67,7 +68,7 @@ const sheet=`
   <button type="button" id="mzWall">Walls</button>
   <input type="search" id="mzSearch" aria-label="Filter by surface name" placeholder="Find by name">
  </div>
- <p id="mzHint"></p>
+ <button id="mzPick" type="button">Select on model · Change panels</button><p id="mzHint"></p>
  <div id="mzRows"></div>
  <p id="mzEmpty" hidden>No matching surfaces.</p>
  <div class="mz-footer">
@@ -142,7 +143,7 @@ function wallEditor(row,wallId,name,panel,original,options){
   const value=hex(code.value.trim());
   if(code.value.trim()&&!value)throw Error('Enter six hex digits, such as #82949e, or clear the color.');
   const result={...original,wallId,profileId:item.profile.id,width:item.width};
-  delete result.reference;
+  delete result.reference;delete result.panelType;
   if(profile.value!==key||pan.value!==initialPan){
    if(pan.value)result.panStyle=pan.value;
    else delete result.panStyle;
@@ -158,7 +159,7 @@ function wallEditor(row,wallId,name,panel,original,options){
 }
 
 // Stage edits in the dialog. One Apply becomes one undo step for both lists.
-export function setupMaterialZones({getState,checkpoint,render,showDialog,toast}){
+export function setupMaterialZones({getState,checkpoint,render,showDialog,toast,selectSurfaces}){
  const el=id=>document.getElementById(id);
  const anchor=document.querySelector('.live-price');
  if(!anchor||el('materialZoneSetup'))return;
@@ -176,6 +177,7 @@ export function setupMaterialZones({getState,checkpoint,render,showDialog,toast}
   if(!faces.length&&!walls.length)return toast('Add a roof or wall to choose its material.');
   showDialog('Roof & wall materials',sheet);
   const dialog=el('dialog'),rows=el('mzRows'),find=el('mzSearch'),error=el('mzError');
+  el('mzPick').onclick=()=>{dialog.close();selectSurfaces();};
   const roof=el('mzRoof'),wall=el('mzWall');
   const defaultName=getPanelProfile(panel.profileId,'wall')?.name||panel.panelType;
   const options=document.createElement('select');
@@ -202,9 +204,15 @@ export function setupMaterialZones({getState,checkpoint,render,showDialog,toast}
    if(side){
     sides.push({...info,...wallEditor(row,surface.id,name,panel,byWall.get(surface.id),options)});
    }else{
-    const input=select(row,name+' roof covering',[['','Metal panels'],['membrane','Membrane'],['deck','Deck']]);
-    input.value=surface.covering||'';
-    roofs.push({...info,input});
+    const assigned=surface.panelSettings;
+    const current=assigned?'assigned':surface.covering||'';
+    const input=select(row,name+' roof covering',[['','Roof default · Metal'],['membrane','Membrane'],['deck','Deck']]);
+    if(assigned)input.add(new Option('Current · '+assigned.width+'″ '+assigned.panelType,'assigned'));
+    for(const p of PANEL_CATALOG.filter(p=>p.shape&&p.uses.includes('roof'))){
+     for(const w of p.widths||[])input.add(new Option(w+'″ · '+p.name,p.id+'|'+w));
+    }
+    input.value=current;
+    roofs.push({...info,input,current});
    }
   }
   faces.forEach((face,i)=>makeRow(face,i,false));
@@ -259,13 +267,18 @@ export function setupMaterialZones({getState,checkpoint,render,showDialog,toast}
     }
    }
    const overrides=Array.from(next.values());
-   const updates=roofs.filter(r=>(r.surface.covering||'')!==r.input.value);
+   const updates=roofs.filter(r=>r.current!==r.input.value);
    const changed=sides.length&&JSON.stringify(original)!==JSON.stringify(overrides);
    if(!updates.length&&!changed)return dialog.close();
    checkpoint();
    for(const {surface,input} of updates){
-    if(input.value)surface.covering=input.value;
-    else delete surface.covering;
+    const [key,n]=input.value.split('|'),profile=getPanelProfile(key,'roof');
+    if(profile){
+     const width=Number(n),s=surface.panelSettings||{...state.settings,...state.materials};
+     setRoofMaterial(surface,null,{profileId:key,panelType:profile.name,width,panStyle:panChoices(profile,width)[0]?.id,
+      color:s.color,colorName:s.colorName,gauge:s.gauge,maxLength:profile.maxLength||s.maxLength,allowance:s.allowance});
+     state.ui.showPanels=true;el('showPanels').checked=true;
+    }else setRoofMaterial(surface,key,null);
    }
    if(changed){
     if(overrides.length)panel.overrides=overrides;

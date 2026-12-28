@@ -1,10 +1,10 @@
 import {getPanelProfile,selectedPan} from './panel-catalog.mjs';
 import {project,validPolygon} from './geometry.mjs';
 import {wallPanelDefaults} from './wall-panels.mjs';
-import {getWalls,validateOpening} from './walls.mjs';
+import {getWalls,gableInfills,validateOpening} from './walls.mjs';
 import {trimDefaults,readTrimSettings} from './roof-trim.mjs';
 
-export const PROJECT_VERSION=16;
+export const PROJECT_VERSION=17;
 export const EDGE_TYPES=['Unlabeled','Ridge','Hip','Valley','Rake','Eave','Flashing'];
 export const REPORT_EDGE_TYPES=['Ridge','Hip','Valley','Rake','Eave'];
 
@@ -47,6 +47,14 @@ export function snapshotProject(state,ui={}){
  const copy=structuredClone(state);
  copy.version=PROJECT_VERSION;
  copy.ui={...createProjectState().ui,...copy.ui,...structuredClone(ui)};
+ // A geometry edit can remove a wall or eliminate a derived gable infill.
+ // Drop orphaned assignments only in the export, preserving the live undo
+ // state and strict validation of references in files supplied by the user.
+ if(copy.wallPanels?.overrides?.length){
+  const walls=new Set([...getWalls(copy),...gableInfills(copy)].map(w=>w.id));
+  copy.wallPanels.overrides=copy.wallPanels.overrides.filter(v=>walls.has(v.wallId));
+  if(!copy.wallPanels.overrides.length)delete copy.wallPanels.overrides;
+ }
  return copy;
 }
 
@@ -78,9 +86,43 @@ function readWallFinishes(raw,allWalls){
  });
 }
 
+// Keep assignments independent of future defaults. Existing wall records can
+// omit finish and cut settings to continue inheriting the wall defaults.
+function readSectionPanel(spec,surface,version){
+ const roof=surface==='roof';
+ if(!spec||typeof spec!=='object'||Array.isArray(spec))throw Error('Invalid '+surface+' panel settings');
+ const item={};
+ for(const [key,min,max] of [['width',1,120],['maxLength',1,200],['allowance',0,48]]){
+  if(!roof&&key!=='width'&&spec[key]===undefined)continue;
+  if(!Number.isFinite(spec[key])||spec[key]<min||spec[key]>max)
+   throw Error('Invalid '+surface+' panel '+({width:'coverage width',maxLength:'maximum length',allowance:'allowance'})[key]);
+  item[key]=spec[key];
+ }
+ if(spec.profileId){
+  const profile=getPanelProfile(spec.profileId,surface);
+  if(!profile?.widths?.includes(item.width))throw Error('Invalid '+surface+' profile or coverage');
+  item.profileId=profile.id;
+  if(roof)item.panelType=profile.name;
+  const pan=selectedPan(profile,item.width,spec.panStyle);
+  if(spec.panStyle!=null&&pan?.id!==spec.panStyle)throw Error('Unsupported pan for '+profile.name);
+  if(pan&&(roof||spec.panStyle!=null))item.panStyle=pan.id;
+ }else{
+  const name=typeof spec.panelType==='string'&&cleanText(spec.panelType,80);
+  if(!name||spec.panStyle!=null||version<17)throw Error('Invalid custom '+surface+' panel');
+  item.panelType=name;
+ }
+ if(roof||spec.color!=null){
+  if(typeof spec.color!=='string'||!/^#[0-9a-f]{6}$/i.test(spec.color))throw Error('Invalid '+surface+' finish color');
+  item.color=spec.color;
+  item.colorName=cleanText(spec.colorName,60)||'Custom color';
+ }
+ if(roof||spec.gauge)item.gauge=cleanText(spec.gauge,30)||'Unspecified';
+ return item;
+}
+
 export function parseProject(input){
  const raw=typeof input==='string'?JSON.parse(input):structuredClone(input);
- if(!raw||![2,3,4,5,6,7,8,9,10,11,12,13,14,15,PROJECT_VERSION].includes(raw.version)||!Array.isArray(raw.faces))throw Error('Unsupported or missing project-file version');
+ if(!raw||![2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,PROJECT_VERSION].includes(raw.version)||!Array.isArray(raw.faces))throw Error('Unsupported or missing project-file version');
  if(raw.faces.length>100)throw Error('Project has too many roof planes');
  const origin={lat:finite(raw.origin?.lat,-85,85,'project latitude'),lng:finite(raw.origin?.lng,-180,180,'project longitude')};
  const validatePoints=(points,label)=>{
@@ -96,6 +138,14 @@ export function parseProject(input){
   if(face.covering!==undefined){
    if(!['membrane','deck'].includes(face.covering))throw Error('Unsupported roof covering');
    extras.covering=face.covering;
+  }
+  if(raw.version>=17&&face.panelSettings!==undefined){
+   if(face.covering)throw Error('A roof plane cannot have both a reference covering and metal panels.');
+   extras.panelSettings=readSectionPanel(face.panelSettings,'roof',raw.version);
+  }
+  if(raw.version>=17&&face.baseCovering!==undefined){
+   if(!['membrane','deck'].includes(face.baseCovering))throw Error('Invalid original roof covering');
+   extras.baseCovering=face.baseCovering;
   }
   if (raw.version >= 11) {
    if (face.independent !== undefined && typeof face.independent !== 'boolean') throw Error('Invalid roof connection setting');
@@ -227,27 +277,18 @@ export function parseProject(input){
  const wallFinishes=readWallFinishes(raw,allWalls);
  if(sourceWall.overrides!==undefined){
   const list=sourceWall.overrides;
-  if(!Array.isArray(list)||list.length>allWalls.length)throw Error('Invalid per-wall profiles');
+  if(!Array.isArray(list))throw Error('Invalid per-wall profiles');
+  const infills=raw.version>=17&&list.length?gableInfills({building,faces,origin}):[];
+  if(list.length>allWalls.length+infills.length)throw Error('Invalid per-wall profiles');
+  const counts=new Map();
+  for(const w of [...allWalls,...infills])counts.set(w.id,(counts.get(w.id)||0)+1);
   const seen=new Set();
   wallPanels.overrides=list.map(v=>{
-   if(!v||seen.has(v.wallId)||allWalls.filter(w=>w.id===v.wallId).length!==1)
+   if(!v||seen.has(v.wallId)||counts.get(v.wallId)!==1)
     throw Error('Panel profile references a missing or duplicate wall.');
    seen.add(v.wallId);
    if(v.reference===true)return {wallId:v.wallId,reference:true};
-   const p=getPanelProfile(v.profileId,'wall');
-   if(!p||!p.widths.includes(v.width))throw Error('Invalid wall profile or coverage');
-   const entry={wallId:v.wallId,profileId:p.id,width:v.width};
-   if(v.panStyle!=null){
-    if(selectedPan(p,v.width,v.panStyle)?.id!==v.panStyle)throw Error('Unsupported pan for '+p.name);
-    entry.panStyle=v.panStyle;
-   }
-   if(v.color!=null){
-    if(!/^#[0-9a-f]{6}$/i.test(v.color))throw Error('Invalid wall finish color');
-    entry.color=v.color;
-    entry.colorName=cleanText(v.colorName,60)||'Custom color';
-   }
-   if(v.gauge)entry.gauge=cleanText(v.gauge,30);
-   return entry;
+   return {wallId:v.wallId,...readSectionPanel(v,'wall',raw.version)};
   });
  }
  // A roof step can split one side of a chase into short flashing runs.

@@ -1,5 +1,16 @@
 # Release record
 
+## Choose panels by roof plane or wall
+
+R3 • project format v17 • revision identified by this release commit. In Plan or 3D choose Change panels, then Single, Multiple or Auto section. Select on the drawing or by name. Review the highlighted surfaces before applying. Undo reverses a batch. Use the roof or wall default to clear an assignment, or Restore covering for a converted reference roof. Older project files through v16 remain readable. Use this release or newer to open a v17 save.
+
+- **Decision** — Store the product on each selected face or wall ID. Keep global layout controls and unassigned defaults. Explicitly adding a metal profile to a membrane or deck creates a metal estimate with a substitution warning. The public project data, plan files and existing takeoff PDF were left in place.
+- **Measurement and orders — PASS.** Synthetic gable fixtures cover per-plane strip counts, width, profile, length limits, allowances, reset of a selection containing an untouched reference roof, duplicate names, exclusions and trim. The Woodcrafters baseline cut export matched the prior release byte for byte. In a local trial the two office slopes added 92 and 69 panels to 300 warehouse panels. Both 65 ft 3 in runs flagged overlength. Two wall edits produced 98 and 225 panels respectively. All 77 openings remained. Three save/reopen trials retained the edited cut export and the full PDF embedded the mixed model.
+- **Reliability and maintenance — PASS.** 60 local suites and nine opening and takeoff suites across source and all three delivered pages. Fresh drawing imports exercised desktop, phone and fallback, including 43 matched Steele openings with unchanged cuts. Existing shared pages and a downloaded offline planner opened. 13 example PDF outputs produced 67 pages.
+- **Usability and privacy — PASS within tested scope.** Plan clicks, desktop 3D, touch fallback at 390 px, named selection, multiple and automatic grouping exercised. Product selection runs in the browser. No new services, public project files or private test drawings were added.
+- **Limits — NOT VERIFIED for fabrication.** Auto section uses building membership, labels or matching roof edges. Check its selection, especially on overlapping geometry. Selection covers existing faces and walls. Prices use one rate per category. Verify substitutions, slope compatibility, long runs and field dimensions before ordering. The planner maintainer should review grouping and price assumptions before adding arbitrary subdivisions or product-specific rates.
+- **Recovery** — Restore the changed app, tests and pages from `1c056a6cf29d0d8aa4af45f011e1fb4e80b22971`. Retain this reader for v17 projects. Hosted status is checked separately after deployment.
+
 ## Company logo on PDF reports and cut lists
 
 R1 report and cut-list presentation. The white Taylor Metal Products mark sits on a charcoal background beside the building in each generated page header. The same artwork leads the combined, roof and wall cut lists and wall cut sheets. Source drawings, plain CSV exports, project format v16 and existing URLs are unchanged.

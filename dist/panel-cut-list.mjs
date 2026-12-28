@@ -42,19 +42,23 @@ function edgeWidths(panels){
 }
 function section(kind,settings,rows,materials,cuts){
  const wall=kind==='wall';
+ const mixed=!wall&&rows.some(r=>r.face.panelSettings||r.face.baseCovering&&!r.face.covering);
  const profile=getPanelProfile(settings.profileId,kind);
  const name=profile?.name||(wall?settings.panelType||'Wall siding':materials.panelType);
  const pan=selectedPan(profile,settings.width,settings.panStyle)?.label;
  const surfaces=rows.map(r=>{
   const groups=groupSurface(r,wall,cuts);
   const effective=r.settings||settings;
-  const local=wall?getPanelProfile(effective.profileId,'wall'):null;
-  return {...(wall?{settings:effective,spec:{name:local?.name||effective.panelType||name,
-    pan:selectedPan(local,effective.width,effective.panStyle)?.label,
-    gauge:effective.gauge||'',finish:effective.colorName}}:{}),...(settings.offsetInches?{edgeNote:edgeWidths(r.panels)}:{}),name:wall?r.name:r.face.name,id:wall?r.id:r.face.id,groups,qty:sum(groups),review:!!r.cutReview,
+  const local=getPanelProfile(effective.profileId,kind);
+  const finish=effective.colorName||(wall?'':materials.colorName);
+  const spec={name:local?.name||effective.panelType||name,pan:selectedPan(local,effective.width,effective.panStyle)?.label,
+   gauge:effective.gauge||(wall?'':materials.gauge),finish:!wall&&(!finish||finish==='Custom color')?effective.color:finish};
+  const original=!wall&&r.face.baseCovering&&!r.face.covering?r.face.baseCovering:'';
+  return {...(wall||mixed?{settings:effective,spec}:{}),...(original?{original}:{}),
+   ...(effective.offsetInches?{edgeNote:edgeWidths(r.panels)}:{}),name:wall?r.name:r.face.name,id:wall?r.id:r.face.id,groups,qty:sum(groups),review:!!r.cutReview,
    ...(r.finish?{masonryArea:r.masonryArea,base:r.finish.height}:{}),...(r.infill?{infill:true}:r.baseHeight?{raised:r.baseHeight}:{})};
  });
- return {kind,label:wall?'Walls':'Roof & canopies',name,pan,finish:wall?settings.colorName:materials.colorName,
+ return {kind,label:wall?'Walls':'Roof & canopies',name,pan,...(mixed?{mixed:true}:{}),finish:wall?settings.colorName:materials.colorName,
   color:settings.color,gauge:wall?settings.gauge||'':materials.gauge,settings,surfaces,qty:sum(surfaces)};
 }
 export function panelSchedule(state,summary){
@@ -82,7 +86,7 @@ export function cutListCsv(schedule){
  for(const group of [schedule.roof,schedule.wall]){
   for(const surface of group.surfaces)for(const g of surface.groups){
    const s=surface.spec?{...group,...surface.spec,settings:surface.settings}:group;
-   const status=[g.oversize?'EXCEEDS MAX LENGTH':'',g.review?'REVIEW WALL GEOMETRY':'',g.chimney?'CHIMNEY '+g.chimney+' - FULL BLANK, VERIFY FLASHING AND FIELD CUT':'','FIELD VERIFY'].filter(Boolean).join(' / ');
+   const status=[g.oversize?'EXCEEDS MAX LENGTH':'',g.review?'REVIEW WALL GEOMETRY':'',surface.original?'VERIFY METAL IN PLACE OF '+surface.original.toUpperCase():'',g.chimney?'CHIMNEY '+g.chimney+' - FULL BLANK, VERIFY FLASHING AND FIELD CUT':'','FIELD VERIFY'].filter(Boolean).join(' / ');
    const basis=surface.infill?'Gable infill. Verify top and lower roof slope cuts.':surface.raised&&!(surface.base>surface.raised)?'Raised wall. Measure opening cuts from '+baseLabel(surface.raised)+' above floor.':surface.base?'Siding begins '+baseLabel(surface.base)+' above floor at masonry. Measure opening cuts from there.':s.kind==='wall'?'Full-height blank. See wall cut sheets for top cuts and openings.':'Sloped roof blank.';
    rows.push([csvCell(surface.name),s.settings.width,(g.inches/12).toFixed(4),g.qty,csvCell(status),csvCell(s.label),
     csvCell(s.name),csvCell(s.gauge),csvCell(s.pan),csvCell(s.finish),g.inches,csvCell(g.numbers),g.withOpenings,
@@ -92,7 +96,7 @@ export function cutListCsv(schedule){
  return rows.join('\r\n');
 }
 function tableHead(s){
- if(s.mixed)return '<div class="cl-title"><h3>Walls</h3><span>'+s.qty+' panels</span></div><p>Profile and coverage are listed by wall.</p>';
+ if(s.mixed)return '<div class="cl-title"><h3>'+escapeText(s.label)+'</h3><span>'+s.qty+' panels</span></div><p>Profile and coverage are listed by '+(s.kind==='wall'?'wall':'roof plane')+'.</p>';
  const spec=[s.name,s.pan,s.gauge,s.finish].filter(Boolean).join(' · ');
  return '<div class="cl-title"><h3>'+escapeText(s.label)+'</h3><span>'+s.qty+' panels</span></div>'+
   '<p class="cl-spec">'+escapeText(spec)+'</p><p>'+s.settings.width+'″ coverage · '+s.settings.maxLength+' ft limit · '+s.settings.allowance+'″ end allowance'+(s.settings.offsetInches?' · '+escapeText(shiftNote(s.settings)):'')+'</p>';
@@ -104,10 +108,21 @@ function tableRow(g,first,wall){
   (warnings.length?' class="cl-warn"':'')+'>'+check+'</td></tr>';
 }
 function cutTable(s,surface){
- const wall=!!surface;
- const body=wall?surface.groups.map(g=>tableRow(g,g.numbers,true)).join(''):
+ if(s.kind==='roof'&&s.mixed&&!surface){
+  return s.surfaces.map((plane,index)=>{
+   if(!plane.qty)return '';
+   const {settings:t,spec}=plane;
+   const info=[spec.name,t.width+'″ coverage',spec.pan,spec.gauge,spec.finish,t.maxLength+' ft limit',t.allowance+'″ end allowance',shiftNote(t),plane.edgeNote];
+   return '<section class="cl-wall"><h4>'+escapeText((index+1)+' · '+plane.name)+' <span>· '+plane.qty+' panels</span></h4>'+
+    '<p class="cl-spec">'+escapeText(info.filter(Boolean).join(' · '))+'</p>'+
+    (plane.original?'<p class="cl-warn">Metal replaces '+escapeText(plane.original)+'. Confirm the slope and assembly before ordering.</p>':'')+
+    cutTable(s,plane)+'</section>';
+  }).join('');
+ }
+ const wall=s.kind==='wall';
+ const body=surface?surface.groups.map(g=>tableRow(g,g.numbers,wall)).join(''):
   s.surfaces.map(plane=>plane.groups.map((g,i)=>tableRow(g,plane.name+(i===0&&plane.edgeNote?' · '+plane.edgeNote:''),false)).join('')).join('');
- return '<table aria-label="'+escapeText(surface?.name||s.label)+'"><thead><tr><th>'+(wall?'Strip':'Plane')+'</th><th>Order length</th><th>Qty</th><th>'+(wall?'Field cuts':'Check')+'</th></tr></thead><tbody>'+body+'</tbody></table>';
+ return '<table aria-label="'+escapeText(surface?.name||s.label)+'"><thead><tr><th>'+(wall?'Strip':surface?'Panels':'Plane')+'</th><th>Order length</th><th>Qty</th><th>'+(wall?'Field cuts':'Check')+'</th></tr></thead><tbody>'+body+'</tbody></table>';
 }
 
 export function showPanelCutList({state,schedule,showDialog,exportCuts,exportCutsPdf}){

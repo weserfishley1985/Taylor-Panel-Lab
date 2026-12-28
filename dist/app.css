@@ -512,3 +512,62 @@ body:has(#threeTip.trim-positioning) #toast,body:has(#threeTip.positioning) #toa
  #quoteDialog .quote-actions button{font-size:13px;padding:7px;flex:1}
 }
 @media(max-height:490px){#quoteDialog .quote-footer{position:static}}
+
+/* The section editor replaces the takeoff only while picking. */
+@media screen {
+ body .map-top:has(#changePanels:not([hidden])){justify-content:space-between;align-items:flex-start}
+ body .map-top:has(#changePanels:not([hidden])) #mapStatus{display:none}
+ body .map-top #changePanels{display:inline-flex;align-items:center;gap:7px;padding:9px 13px;min-height:44px;background:#191918;color:#ffce65;border:1px solid #755c30;border-radius:13px;box-shadow:0 4px 18px #0005;pointer-events:auto;white-space:nowrap;font-weight:700;font-size:13px}
+ body .map-top #changePanels:hover,body .map-top #changePanels[aria-pressed=true]{color:#241909;background:linear-gradient(110deg,#ffe4a2,#ffbb37);border-color:#ffe2a1}
+ body.overview #changePanels,body .map-top #changePanels[hidden],body aside.right.editing-surfaces>:not(#surfaceEditor),body #surfaceEditor [hidden]{display:none!important}
+ body #surfaceEditor{padding:0 0 4px;border:0;margin:0;font-size:13px;line-height:1.45;min-width:0}
+ #surfaceEditor :is(.sp-row,.sp-heading){display:flex;align-items:center;gap:6px;justify-content:space-between}
+ #surfaceEditor .sp-heading{margin-bottom:14px}
+ #surfaceEditor .sp-heading h2{margin:6px 0 0;font-size:21px}
+ #surfaceEditor .sp-heading .eyebrow{margin:0}
+ #surfaceEditor button{padding:8px 10px;min-height:38px;font-size:12px;font-weight:650;line-height:1.3}
+ #surfaceEditor .sp-modes{display:flex;gap:2px;padding:4px;background:#111110;border:1px solid #ffffff21;border-radius:12px}
+ #surfaceEditor .sp-modes button{flex:1 0 auto;padding:6px 4px;border:none;font-size:12px;color:#cecec9;background:transparent;border-radius:9px}
+ #surfaceEditor .sp-modes button[aria-pressed=true]{background:#f8f6f2;color:#161410}
+ #surfaceEditor p{margin:10px 0;line-height:1.5;color:#cac7c1;font-size:12px}
+ #surfaceEditor #spStatus{font-weight:600;color:#f5d08a}
+ #surfaceEditor #spStatus:empty{display:none}
+ #surfaceEditor #spStatus.sp-error{color:#ffad98}
+ #surfaceEditor #spNotice{color:#f5d08a}
+ #surfaceEditor #spSelection{background:linear-gradient(120deg,#3b3020ab,#211d18ae);border:1px solid #e8b65d47;border-radius:12px;padding:9px 12px;margin:13px 0 10px}
+ #surfaceEditor #spCount{font-size:12px;color:#ffcf72}
+ #surfaceEditor #spClear{background:transparent;padding:2px 5px;border:none;min-height:28px;text-decoration:underline;text-underline-offset:3px}
+ #surfaceEditor #spList{list-style:none;padding:0;margin:2px 0;max-height:145px;overflow:auto;overflow-wrap:anywhere}
+ #surfaceEditor li+li{margin-top:6px;padding-top:6px;border-top:1px solid #fff2}
+ #surfaceEditor li strong{display:block;font-size:14px}
+ #surfaceEditor li small{color:#d6d2ca;display:block;font-size:12px}
+ #surfaceEditor li small.sp-length{color:#ffbd88;font-weight:650}
+ body:has(#changePanels:not([hidden])) #three>svg>text:first-of-type{transform:translateY(43px);font-size:12px}
+ body:has(.editing-surfaces) #toast{top:12px;bottom:auto}
+ #surfaceEditor #spCatalog:empty{display:none}
+ #surfaceEditor .panel-editor{border:0;padding:0;margin:12px 0}
+ #surfaceEditor :is(input,select){min-width:0;max-width:100%;text-overflow:ellipsis}
+ #surfaceEditor label{margin:9px 0 0;min-width:0}
+ #surfaceEditor .catalog-modeled canvas{max-height:106px;object-fit:contain}
+ #surfaceEditor #spActions{position:sticky;bottom:-1px;padding:10px 0 4px;background:#191815;border-top:1px solid #fff2;z-index:3}
+ #surfaceEditor #spActions .sp-row button{margin:7px 0 0;flex:auto}
+ #surfaceEditor #spActions #spApply{margin:0;min-height:44px;font-size:14px}
+ #surfaceEditor :is(button,select,input):focus-visible,#changePanels:focus-visible{outline:2px solid #ffcf72;outline-offset:2px}
+ #materialZones #mzPick{width:100%;margin:3px 0 8px;color:#ffcf72}
+ @media(max-width:880px){
+  body>main:has(aside.editing-surfaces)>aside:not(.right){display:none!important}
+  body>main>aside.right.editing-surfaces{display:block;overflow:visible;height:auto;max-height:none;order:0}
+  body>main:has(aside.editing-surfaces) .workspace{order:-1}
+  #surfaceEditor{scroll-margin-top:12px}
+  #surfaceEditor #spActions{bottom:0;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+  #surfaceEditor button,#surfaceEditor .sp-modes button{min-height:42px}
+  #surfaceEditor select,#surfaceEditor input{font-size:16px}
+  body .map-top #changePanels{font-size:12px;padding:8px 10px}
+ }
+ @media(max-width:385px),(min-width:881px) and (max-width:992px){
+  body .map-top #changePanels{font-size:11px;padding:6px 8px}
+  body .map-top #changePanels svg{display:none}
+  body .map-top:has(#changePanels:not([hidden])) .segmented button{padding:5px 7px}
+ }
+}
+

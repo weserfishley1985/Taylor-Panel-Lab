@@ -1,5 +1,6 @@
 import {parseProject, snapshotProject, PROJECT_VERSION} from './project.mjs';
-import {FT, distance, project, unproject, toUV, panelLead, roofShiftSign} from './geometry.mjs';
+import {FT, distance, project, unproject, toUV, panelLead, roofShiftSign, roofPanelSettings} from './geometry.mjs';
+import {gableInfills} from './walls.mjs';
 
 // A PDF carries the editable model only. Save project remains the full
 // workspace backup, including the original location, pricing and annotations.
@@ -14,6 +15,12 @@ function checkSize(text) {
 // in the report. Never carry a local path into any of these fields.
 function label(value, fallback) {
   return /\\|(?:^|\s)(?:[a-z]:|\.{0,2}|~)\/\S|(?:file|https?):\/|\S+\/\S+\/\S+/i.test(value) ? fallback : value;
+}
+
+function panelLabels(settings) {
+  if (settings.panelType) settings.panelType = label(settings.panelType,'Custom panel');
+  if (settings.gauge) settings.gauge = label(settings.gauge,'Unspecified');
+  if (settings.colorName) settings.colorName = label(settings.colorName,'Custom color');
 }
 
 function modelSnapshot(source) {
@@ -44,22 +51,28 @@ function modelSnapshot(source) {
     roofIds.set(face.id,id);
     const points = face.points.map(relocate);
     const across = points.map(pt=>toUV(project(pt,origin),face.bearing).x);
-    if (Math.ceil((Math.max(...across)-Math.min(...across)+panelLead(p.settings,roofShiftSign(face.bearing))/12*FT-1e-8)/(p.settings.width/12*FT)) > 3000)
+    const settings = roofPanelSettings(face,p.settings);
+    if (face.panelSettings) panelLabels(face.panelSettings);
+    if (!face.covering && Math.ceil((Math.max(...across)-Math.min(...across)+panelLead(settings,roofShiftSign(face.bearing))/12*FT-1e-8)/(settings.width/12*FT)) > 3000)
       throw Error('The model exceeds the panel limit on a roof plane.');
     return {...face,id,points,name:label(face.name,'Roof '+(i+1))};
   });
   const outlines = p.outlines.map((outline,i)=>({
     id:'outline-'+(i+1), name:'Roof outline '+(i+1), points:outline.points.map(relocate)
   }));
-  function checkWall(a,b) {
+  const overrides = new Map((p.wallPanels.overrides||[]).map(v=>[v.wallId,v]));
+  function checkWall(id,a,b) {
+    const override = overrides.get(id);
+    if (override?.reference) return;
+    const settings = override ? {...p.wallPanels,...override} : p.wallPanels;
     const widthFeet = distance(project(a,origin),project(b,origin))/FT;
-    if (Math.ceil((widthFeet+panelLead(p.wallPanels)/12)/(p.wallPanels.width/12)-1e-7)>12000)
+    if (Math.ceil((widthFeet+panelLead(settings)/12)/(settings.width/12)-1e-7)>12000)
       throw Error('The model exceeds the panel limit on a wall.');
   }
   const walls = p.walls.map((wall,i)=>{
     const id = 'wall-'+(i+1), a = relocate(wall.a), b = relocate(wall.b);
     linkWall(wall.id,id);
-    checkWall(a,b);
+    checkWall(wall.id,a,b);
     const row={id,a,b,name:label(wall.name,'Wall '+(i+1)),height:wall.height};
     if(wall.chimney)row.chimney={...wall.chimney};
     for(const key of ['baseHeight','endBaseHeight','endHeight','peakHeight'])if(wall[key]!==undefined)row[key]=wall[key];
@@ -69,8 +82,9 @@ function modelSnapshot(source) {
     const id = part.id ? 'section-'+(i+1) : 'building-'+i;
     const footprint = part.footprint.map(relocate);
     footprint.forEach((pt,j)=>{
-      linkWall((part.id||'building-'+i)+':'+j,id+':'+j);
-      checkWall(pt,footprint[(j+1)%footprint.length]);
+      const wallId=(part.id||'building-'+i)+':'+j;
+      linkWall(wallId,id+':'+j);
+      checkWall(wallId,pt,footprint[(j+1)%footprint.length]);
     });
     const section = {footprint,wallHeight:part.wallHeight};
     if(part.stepped)section.stepped=true;
@@ -92,10 +106,19 @@ function modelSnapshot(source) {
 
   const wallFinishes=(p.wallFinishes||[]).map(f=>({...f,wallId:wallIds.get(f.wallId)}));
   const {settings,wallPanels,trim,materials} = p;
-  if(wallPanels.overrides)wallPanels.overrides=wallPanels.overrides.map(v=>({
-    ...v,wallId:wallIds.get(v.wallId),...(v.gauge?{gauge:label(v.gauge,'Unspecified')}:{}),
-    ...(v.colorName?{colorName:label(v.colorName,'Custom color')}:{})
-  }));
+  // Derived gable IDs carry the original part ID. Relink them just like
+  // regular walls so no source identifier leaks into the PDF.
+  if (overrides.size) {
+    const ids=new Map(parts.map((part,i)=>[part.id,sections[i].id]));
+    for (const row of gableInfills(p)) {
+      const split=row.id.lastIndexOf(':infill-');
+      linkWall(row.id,ids.get(row.id.slice(0,split))+row.id.slice(split));
+    }
+    for (const v of wallPanels.overrides) {
+      panelLabels(v);
+      v.wallId=wallIds.get(v.wallId);
+    }
+  }
   for (const option of [settings,wallPanels,trim]) {
     if (typeof option.color !== 'string') throw Error('Invalid color in embedded model.');
   }
@@ -129,7 +152,7 @@ export function readPortableModel(raw) {
     checkSize(raw);
     raw = JSON.parse(raw);
   } else if (raw && typeof raw==='object') checkSize(JSON.stringify(raw));
-  if (![11,12,13,14,15,PROJECT_VERSION].includes(raw?.version)) throw Error('Unsupported embedded model version.');
+  if (![11,12,13,14,15,16,PROJECT_VERSION].includes(raw?.version)) throw Error('Unsupported embedded model version.');
   // Reapply the same allowlist even if a third party supplied the attachment.
   return portableModel(raw);
 }

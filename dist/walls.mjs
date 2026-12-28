@@ -62,6 +62,21 @@ function roofWallProfile(wall, faces, returns=[]) {
  return {segments,needsReview};
 }
 
+// A selected profile replaces the inherited ID and pan, even for a custom
+// wall sheet. The group move offset still belongs to the whole building.
+function applyPanelOverride(wall,defaults,custom){
+ if(!custom)return;
+ const {overrides,profileId,panStyle,...base}=defaults;
+ if(custom.reference){
+  wall.panelSettings={...base,profileId:undefined,panStyle:undefined,panelType:'No siding',reference:true,show:false,color:'#727d86'};
+ }else{
+  const {wallId,...spec}=custom;
+  const profile=getPanelProfile(spec.profileId,'wall');
+  wall.panelSettings={...base,...spec,profileId:profile?.id,panelType:profile?.name||spec.panelType,
+   panStyle:selectedPan(profile,spec.width,spec.panStyle)?.id};
+ }
+}
+
 export function getWalls(state){
  const walls=[],roofData=new Map(),byId=new Map((state.faces||[]).map(f=>[f.id,f]));
  const overrides=new Map((state.wallPanels?.overrides||[]).map(v=>[v.wallId,v]));
@@ -96,16 +111,7 @@ export function getWalls(state){
   const a=project(wall.a,state.origin),b=project(wall.b,state.origin);
   const result={...wall,a,b,widthFeet:distance(a,b)/FT,openings:(state.wallOpenings||[]).filter(o=>o.wallId===wall.id)};
   if(finishes.has(wall.id))result.finish=finishes.get(wall.id);
-  const custom=overrides.get(wall.id);
-  if(custom?.reference){
-   result.panelSettings={...state.wallPanels,profileId:undefined,panelType:'No siding',reference:true,show:false,color:'#727d86'};
-  }else if(custom){
-   const profile=getPanelProfile(custom.profileId,'wall');
-   const {overrides:ignore,...base}=state.wallPanels;
-   const {wallId,...spec}=custom;
-   result.panelSettings={...base,...spec,panelType:profile.name,
-    panStyle:selectedPan(profile,spec.width,spec.panStyle)?.id};
-  }
+  applyPanelOverride(result,state.wallPanels,overrides.get(wall.id));
   if(roofs&&result.widthFeet>0)result.profile=roofWallProfile(result,roofs,returns);
   // A raised gable has its peak at midspan. Read both cheek directions
   // from the low end so each panel uses the lower left corner as datum.
@@ -176,6 +182,10 @@ export function gableInfills(state){
     if(matches.length===1)returns.push(matches[0]);
    }
   }
+ }
+ if(returns.length&&state.wallPanels?.overrides?.length){
+  const overrides=new Map(state.wallPanels.overrides.map(v=>[v.wallId,v]));
+  for(const row of returns)applyPanelOverride(row,state.wallPanels,overrides.get(row.id));
  }
  return returns;
 }
