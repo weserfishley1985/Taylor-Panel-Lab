@@ -4,13 +4,15 @@ Plan your entire metal exterior in one place
 
 Build a 3D exterior from blueprints or house photos, or trace the roof over aerial imagery. Choose roof and wall panels, review openings and masonry, then download cut lists and project reports.
 
-The main planner starts with an empty project on the **Locate & trace** map every time it loads. Use **Open project or plans** to resume a saved project. Save your work before refreshing. Links to shared projects open the project they were created for.
+[Open Taylor Panel Lab](https://weserfishley1985.github.io/Taylor-Panel-Lab/) · [How to change panels by section](#change-panels-by-section)
+
+The planner starts blank. Choose **Build from plans** to build from original drawings or **Open project** to resume a saved project. Save your work before refreshing. Shared links open their existing projects.
 
 ## Scanned blueprints
 
-Choose **Build from PDF** and select the original drawing set. The planner processes it locally. On supported image-only PDFs it checks the first 16 sheets for matching floor, roof and elevation views. It reads pitch triangles, roof boundaries, seam directions, wall lines, opening marks and printed scale labels. It then builds an editable exterior including detected gables, dormers, canopies, windows, doors, garage doors and porch posts. Use **Drawing references** to review the estimated dimensions and source sheets. **Undo** returns to the previous project.
+Choose **Build from plans** and select the original drawing set. The planner processes it locally. On supported image-only PDFs it checks the first 16 sheets for matching floor, roof and elevation views. It reads pitch triangles, roof boundaries, seam directions, wall lines, opening marks and printed scale labels. It then builds an editable exterior including detected gables, dormers, canopies, windows, doors, garage doors and porch posts. Use **Drawing references** to review the estimated dimensions and source sheets. **Undo** returns to the previous project.
 
-**Printed sizes and overhangs.** Start a blank project and choose **Build from PDF** with the full drawing set. On supported scans the planner checks uncertain opening heights against floor symbols, ruled schedules and elevations. Open **Review drawing references** to see the schedule sheet, mark and size. Heights include a supported transom. Window sills can still be estimated. For a window touching a corner, the schedule and matching units can correct an oversized traced gap while keeping the window centered.
+**Printed sizes and overhangs.** Start a blank project and choose **Build from plans** with the full drawing set. On supported scans the planner checks uncertain opening heights against floor symbols, ruled schedules and elevations. Open **Review drawing references** to see the schedule sheet, mark and size. Heights include a supported transom. Window sills can still be estimated. For a window touching a corner, the schedule and matching units can correct an oversized traced gap while keeping the window centered.
 
 The scan reader recognizes common block lettering, consecutive single-letter window marks and single-digit door marks. It looks for mark, size and description columns with whole feet and inches, including double leaves. Unreadable or contradictory evidence stays flagged. The reader checks typical overhang notes from the stud face separately from dimensioned eave sections. Each printed reference names its sheet. Determine where each detail applies before using quantities. Plane offsets remain measured from the traced drawing, including at porches and posts. Adding the printed dimension again would extend an already drawn roof.
 
@@ -24,7 +26,7 @@ If the evidence is insufficient, the planner offers a simpler outline. Check the
 
 Choose the scale printed below the roof drawing. If the scan was resized, enter the measured full left-to-right width of the highlighted outline in feet instead. Check the resulting depth, roof form, pitch and eave height, then select **Build outline in 3D**. The planner uses this perimeter for the walls and estimates the roof using one pitch. A title block or other drawing can resemble a roof. Review the result against the plan, especially mixed pitches, porch setbacks, dormers and openings. Use **Enter measurements instead** for manual entry.
 
-If an image-only PDF includes an editable planner attachment named `roof-planner-model.json`, choose **Open project or plans** and then **Open saved 3D model**. The planner checks the model format and imports the geometry at a neutral location. Compare the model to the sheets to confirm it matches the current drawing revision. **Build from PDF** still works independently of any attachments. Use **Save project** to retain your changes.
+If an image-only PDF includes an editable planner attachment named `roof-planner-model.json`, choose **Open project or plans** and then **Open saved 3D model**. The planner checks the model format and imports the geometry at a neutral location. Compare the model to the sheets to confirm it matches the current drawing revision. **Build from plans** still works independently of any attachments. Use **Save project** to retain your changes.
 
 ## Fine-tune an automatic outline
 
@@ -51,7 +53,7 @@ The detector looks for contrasting rectangular openings. Trees, trim, reflection
 
 ## Build directly from blueprints
 
-Choose **Build from PDF** and select the original drawing set. In the shared viewer, open **Full planner** first. This command reads the displayed sheets locally, bypassing the reviewed drawing library, saved projects and model attachments. When the measurements agree it starts a new editable exterior model in 3D. **Undo** brings back the preceding project. **Save project** downloads a local copy. The published link remains unchanged.
+Choose **Build from plans** and select the original drawing set. In the shared viewer, open **Full planner** first. This command reads the displayed sheets locally, bypassing the reviewed drawing library, saved projects and model attachments. When the measurements agree it starts a new editable exterior model in 3D. **Undo** brings back the preceding project. **Save project** downloads a local copy. The published link remains unchanged.
 
 For best results include a dimensioned floor plan, roof plan and the four exterior elevations in one PDF with searchable imperial measurements. Include the foundation sheet for canopy posts. The reader can combine dimension chains, labels, scaled linework, opening schedules and some rendered elevation outlines. A labeled footprint uses width × depth, with width east–west. Each wall's opening offsets run from left to right when facing that wall from outside. Keep dimensions and pitch labels legible and include the plotted scale for each view.
 
@@ -95,6 +97,17 @@ In **Panels & 3D**, open **Building trim**, select ridge caps, opening casing, e
 Drag along a trim run or move the strip at the bottom of the model. **All trim** moves the enabled types by the same distance. Choose **Matching type** to adjust just the selected type. Use the run list for narrow or overlapping faces. Gold dots mark the selected run’s joints, measured from the hollow marker. The cyan guide shows the selected run even when it passes behind the building. Actual joints remain on the 3D surfaces when you click **Done**. Nudge by ⅛ inch, type a shift, reset the selected scope or use Undo. Save the project to keep the layout.
 
 Stock is counted separately for each run. The following piece covers the previous piece's lap. The exposed spacing is stock length minus overlap. One-piece runs remain unbroken. Check **Building trim** for the individual cuts and joint stations, or use the cut-list PDF. No offcut reuse, fabrication allowances or manufacturer-specific lap rules are assumed. Verify direction, minimum cuts and lap dimensions on site. The default lap is zero. Older app versions ignore trim offsets and overlap.
+
+### Change panels by section
+
+Open **Panels & 3D** and choose **Change panels** in Plan or 3D. In a shared project, open **Full planner** first.
+
+1. Choose **Single** to change one roof plane or wall. Click it on the model or use **Choose by name**. For example, you can change one side of a gable and keep the opposite side as drawn.
+2. To apply the same product to several surfaces, use **Multiple** and pick the planes or walls individually. Pick a surface again to remove it. **Auto section** selects related planes or walls. Check the highlighted surfaces and names before applying. Edit roofs and walls separately.
+3. Choose a profile, coverage width, gauge, pan style and finish. Check the number of surfaces on the **Apply** button, then click it. Repeat for any sections that need different panels.
+4. Choose **Done** and **View cut list** to check quantities and length warnings. **Undo** reverses one batch. Choose **Save project** to keep your changes in a copy.
+
+Membrane and deck roofs start with zero metal panels. Assigning a metal profile adds the selected plane to the metal takeoff. **Restore covering** returns it to its original covering. Verify substitutions and overlength cuts before ordering. The price calculator uses one roof rate and one wall rate across profiles.
 
 ### Move roof and wall panels
 
