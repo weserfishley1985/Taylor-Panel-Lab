@@ -34,6 +34,28 @@ function readPricing(raw){
  return result;
 }
 
+// Only explicit prices belong in the file. A profile can temporarily disappear
+// from the order, so validate its identity independently of today's geometry.
+export function readProfilePricing(raw){
+ if(!Array.isArray(raw)||raw.length>2048)throw Error('Invalid panel profile pricing list');
+ const seen=new Set();
+ return Array.from(raw,line=>{
+  const {key,unit,rate}=line||{};
+  if(typeof key!=='string'||key.length>1024||seen.has(key))throw Error('Invalid or duplicate panel price key');
+  let parts;
+  try{parts=JSON.parse(key)}catch{throw Error('Invalid panel profile key')}
+  if(!Array.isArray(parts)||parts.length!==8||JSON.stringify(parts)!==key)throw Error('Invalid panel profile key');
+  const [side,id,name,width,gauge,pan,color,finish]=parts;
+  if(!['roof','wall'].includes(side)||!Number.isFinite(width)||width<1||width>120||
+   ![id,name,gauge,pan,color,finish].every(s=>typeof s==='string'&&!/[\u0000-\u001f\u007f]/.test(s))||
+   Boolean(id)===Boolean(name)||!/^#[a-f\d]{6}$/.test(color))throw Error('Invalid panel profile specification');
+  if(!['sqft','lf','piece'].includes(unit)||!Number.isFinite(rate)||rate<0||rate>10000)
+   throw Error('Invalid panel profile rate or unit');
+  seen.add(key);
+  return {key,unit,rate};
+ });
+}
+
 const FACE_TYPES=['Main roof','Dormer','Porch','Garage'];
 const cleanText=(value,max=300)=>String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max);
 const finite=(value,min,max,name)=>{const number=Number(value);if(!Number.isFinite(number)||number<min||number>max)throw Error(`Invalid ${name}`);return number};
@@ -189,6 +211,7 @@ export function parseProject(input){
  const accessories=Array.isArray(sourceQuote.accessories)?sourceQuote.accessories.slice(0,100).map((item,index)=>({description:cleanText(item?.description||`Additional item ${index+1}`,120),quantity:finite(item?.quantity??0,0,100000,`additional item ${index+1} quantity`),unitPrice:finite(item?.unitPrice??0,0,1000000,`additional item ${index+1} price`)})).filter(item=>item.description&&item.quantity>0):[];
  const quote={projectName:cleanText(sourceQuote.projectName,120),number:cleanText(sourceQuote.number,50),date:cleanText(sourceQuote.date,20),validUntil:cleanText(sourceQuote.validUntil,20),taxRate:finite(sourceQuote.taxRate??0,0,100,'tax rate'),materialPricePerSqFt:finite(sourceQuote.materialPricePerSqFt??0,0,10000,'panel material price'),trimPrices,accessories,notes:cleanText(sourceQuote.notes,5000)};
  if(sourceQuote.pricing!==undefined)quote.pricing=readPricing(sourceQuote.pricing);
+ if(sourceQuote.profilePricing!==undefined)quote.profilePricing=readProfilePricing(sourceQuote.profilePricing);
  const sourceUi=raw.ui||{},views=['map','plan','three'],mapView=sourceUi.map||raw.view||null;
  const mapState=mapView?.center&&Number.isFinite(Number(mapView.center.lat))&&Number.isFinite(Number(mapView.center.lng))?{center:{lat:finite(mapView.center.lat,-85,85,'map latitude'),lng:finite(mapView.center.lng,-180,180,'map longitude')},zoom:finite(mapView.zoom??18,3,23,'map zoom')}:null;
  const selectedFaceId=faces.some(face=>face.id===sourceUi.selectedFaceId)?sourceUi.selectedFaceId:null,selectedOutlineId=outlines.some(outline=>outline.id===sourceUi.selectedOutlineId)?sourceUi.selectedOutlineId:null;

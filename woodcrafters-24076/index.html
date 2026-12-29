@@ -1187,6 +1187,20 @@ body:has(#threeTip.trim-positioning) #toast,body:has(#threeTip.positioning) #toa
  #quoteDialog .quote-actions button{font-size:13px;padding:7px;flex:1}
 }
 @media(max-height:490px){#quoteDialog .quote-footer{position:static}}
+#priceDefaults{margin:12px 0;border:1px solid var(--dlg-line,#36536a);border-radius:10px}
+#priceDefaults summary{cursor:pointer;font-size:14px;font-weight:650;padding:12px;color:var(--dlg-text,#fff)}
+#priceDefaults .price-basis{margin:0 12px 8px}
+#priceDefaults .price-row:last-child{border-bottom:0}
+#priceSheet .price-group{margin:6px 0 2px;border-radius:6px}
+#priceSheet .price-profile>span:first-child{font-weight:650;line-height:1.35}
+#priceSheet .price-profile small{display:block;font-weight:450;font-size:12px;line-height:1.4;margin-top:3px;color:var(--dlg-muted,#b9d6e8)}
+#priceSheet .price-profile small+small{font-weight:600;color:var(--dlg-violet,#ffcc62)}
+#priceSheet .price-profile small[hidden]{display:none}
+#priceSheet .price-row :is(select,input){min-width:0;width:100%}
+@media(min-width:671px){
+ #priceSheet .price-row{grid-template-columns:minmax(0,2fr) minmax(104px,1fr) minmax(0,1.05fr) minmax(84px,.97fr) minmax(0,1.12fr);gap:10px}
+}
+
 
 /* The section editor replaces the takeoff only while picking. */
 @media screen {
@@ -2776,7 +2790,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 <div class="quote-switch"><button type="button" id="showProject" aria-controls="quoteProject">Project details</button><button type="button" id="showRates" aria-controls="priceSheet">Price calculator</button></div>
 <div id="quoteProject"><div class="form-grid"><label>Customer name<input id="customerName" maxlength="100"></label><label>Company<input id="customerCompany" maxlength="100"></label><label>Phone<input id="customerPhone" maxlength="50"></label><label>Email<input id="customerEmail" type="email" maxlength="120"></label><label>Project name<input id="projectName" maxlength="120"></label><label>Quote number<input id="quoteNumber" maxlength="50"></label><label>Quote date<input id="quoteDate" type="date"></label><label>Valid through<input id="validUntil" type="date"></label></div><label>Additional items <span class="source">one per line · Description | Quantity | Unit price</span><textarea id="accessories" rows="3" placeholder="Underlayment | 10 | 85.00&#10;Delivery | 1 | 250.00"></textarea></label><label>Quote notes<textarea id="quoteNotes" rows="3"></textarea></label></div>
 <div id="priceSheet" hidden>
-<p class="price-basis">Choose a unit and enter your price in USD. Panel quantities use ordered blanks. Trim uses installed length or stock pieces including laps. Leave a rate blank to exclude it.</p>
+<p class="price-basis">Price ordered panels in USD by square foot, linear foot or piece. Leave a profile blank to use its default price, or enter 0 to exclude it. Trim uses installed length or stock pieces including laps.</p>
 <div class="price-row price-columns" aria-hidden="true"><span>Material</span><span>Unit</span><span>Quantity</span><span>Unit price ($)</span><span>Amount</span></div>
 <div id="priceRows"></div>
 <p class="price-basis">Hip, valley and flashing use measured edges. Select trim in Building trim to calculate stock pieces, fascia and casing. Verify field cuts before ordering.</p>
@@ -14243,6 +14257,7 @@ const fields={customerName:['customer','name'],customerCompany:['customer','comp
 
 function setupPricing({getState,getSummary,getEdges,checkpoint,toast,download}){
  const el=id=>document.getElementById(id),dialog=el('quoteDialog'),controls=new Map();
+ const profileControls=new Map();
  const live=el('livePrices');
  let quantities,edges,baseLines,queued=false;
  const groups=[['roof','Roof panels'],['wall','Wall panels'],['trim','Trim & flashing'],['extras','Additional items']];
@@ -14255,7 +14270,7 @@ function setupPricing({getState,getSummary,getEdges,checkpoint,toast,download}){
    live.replaceChildren();
    live.hidden=true;
    const priced=q.pricing?Object.values(q.pricing).some(v=>v.rate):q.materialPricePerSqFt||Object.values(q.trimPrices||{}).some(Boolean);
-   if(!priced&&!q.accessories?.length)return;
+   if(!priced&&!q.profilePricing?.some(p=>p.rate>0)&&!q.accessories?.length)return;
    live.hidden=false;
    try{
     const result=quoteTotals(state,getSummary(),getEdges());
@@ -14272,31 +14287,73 @@ function setupPricing({getState,getSummary,getEdges,checkpoint,toast,download}){
    }catch(error){live.textContent=error.message;}
   });
  }
- function makeRows(){
+ function makeRows(profiles){
   const container=el('priceRows');
-  controls.clear();container.replaceChildren();
-  for(const [category,group] of [['panels','Panel material'],['trim','Trim & flashing']]){
-   const title=document.createElement('div'),amount=document.createElement('span');
-   title.className='price-group';amount.id='group-'+category;title.append(group,amount);container.append(title);
-   for(const line of baseLines){
-    const {key,description,rate,unit}=line,panel=key==='Roof'||key==='Wall';
-    if(panel!==(category==='panels'))continue;
-    const units=PRICING_ITEMS.find(p=>p.key===key).units;
-    const row=document.createElement('div'),name=document.createElement('span'),qty=document.createElement('span');
-    const unitInput=document.createElement('select'),input=document.createElement('input'),cost=document.createElement('output');
-    row.className='price-row';name.textContent=description;
-    unitInput.id='unit'+key;unitInput.setAttribute('aria-label',description+' unit');
-    for(const u of units)unitInput.add(new Option(unitNames[u],u));
-    unitInput.value=unit;
-    input.type='number';input.inputMode='decimal';input.id=key==='Roof'?'panelPrice':'price'+key;
-    input.setAttribute('aria-label',description+' unit price');input.placeholder='0.00';
-    input.min='0';input.max='10000';input.step='any';input.value=rate?String(rate):'';
-    cost.setAttribute('aria-label',description+' amount');
-    const fixed=document.createElement('span');fixed.textContent=unitNames[unit];fixed.className='unit-fixed';
-    row.append(name,units.length===1?fixed:unitInput,qty,input,cost);container.append(row);
-    controls.set(key,{input,unitInput,qty,cost,row});
-   }
+  controls.clear();profileControls.clear();container.replaceChildren();
+  function title(category,group){
+   const heading=document.createElement('div'),amount=document.createElement('span');
+   heading.className='price-group';amount.id='group-'+category;
+   heading.append(group,amount);container.append(heading);
   }
+  function addRow(parent,line,mode){
+   const {key,description,unit,rate}=line;
+   const profile=mode==='profile',fallback=mode==='default';
+   const base=profile?(line.category==='roof'?'Roof':'Wall'):key;
+   const units=PRICING_ITEMS.find(p=>p.key===base).units;
+   const row=document.createElement('div'),name=document.createElement('span'),qty=document.createElement('span');
+   const unitInput=document.createElement('select'),input=document.createElement('input'),cost=document.createElement('output');
+   const tag=profile?'Profile'+profileControls.size:key;
+   const label=fallback?base+' default':description;
+   row.className='price-row price-'+mode;
+   name.textContent=profile?label.replace(/^(?:Roof|Wall)\s*·\s*/i,''):label;
+   const note=document.createElement('small');
+   if(profile){
+    const spec=document.createElement('small');
+    spec.textContent=line.spec;
+    name.append(spec,note);
+    row.dataset.category=line.category;
+   }
+   const accessible=profile?[description,line.spec].filter(Boolean).join(', '):description;
+   unitInput.id='unit'+tag;unitInput.setAttribute('aria-label',accessible+' unit');
+   for(const u of units)unitInput.add(new Option(unitNames[u],u));
+   unitInput.value=unit;
+   input.type='number';input.inputMode='decimal';input.id=tag==='Roof'?'panelPrice':'price'+tag;
+   input.setAttribute('aria-label',accessible+' unit price');input.placeholder='0.00';
+   input.min='0';input.max='10000';input.step='any';
+   input.value=profile?(line.inherited?'':String(rate)):(rate?String(rate):'');
+   cost.setAttribute('aria-label',accessible+(fallback?' use':' amount'));
+   const fixed=document.createElement('span');fixed.textContent=unitNames[unit];fixed.className='unit-fixed';
+   row.append(name,units.length===1?fixed:unitInput,qty,input,cost);parent.append(row);
+   const control={input,unitInput,qty,cost,row,note,base};
+   if(profile){
+    // Switching the unit first should preview the right quantity. It must
+    // never silently turn the default square foot price into a piece price.
+    unitInput.oninput=()=>{control.unitChosen=true;};
+    unitInput.onchange=()=>{control.unitChosen=true;};
+    input.oninput=()=>{if(!input.value&&!input.validity.badInput)control.unitChosen=false;};
+    profileControls.set(key,control);
+   }else controls.set(key,control);
+  }
+  for(const [category,group] of groups.slice(0,2)){
+   const active=profiles.filter(line=>line.category===category);
+   if(!active.length)continue;
+   title(category,group);
+   for(const line of active)addRow(container,line,'profile');
+  }
+  const defaults=document.createElement('details'),caption=document.createElement('summary');
+  defaults.id='priceDefaults';defaults.open=!profiles.length;
+  caption.textContent='Default panel prices';
+  const help=document.createElement('p');
+  help.className='price-basis';
+  help.textContent=profiles.length?'These rates apply only to profiles with a blank price.':'Add panels to see individual profiles. You can set default prices now.';
+  defaults.append(caption,help);container.append(defaults);
+  const trim=[];
+  for(const line of baseLines){
+   if(line.category==='trim')trim.push(line);
+   else addRow(defaults,line,'default');
+  }
+  title('trim','Trim & flashing');
+  for(const line of trim)addRow(container,line,'trim');
  }
  function readQuote(){
   const state=getState(),pricing={},accessories=[];
@@ -14320,6 +14377,15 @@ function setupPricing({getState,getSummary,getEdges,checkpoint,toast,download}){
    accessories.push({description:description.slice(0,120),quantity,unitPrice});
   }
   const quote={...state.quote,taxRate:value(el('taxRate'),'tax rate',100),accessories,notes:el('quoteNotes').value.slice(0,5000)};
+  const profilePricing=(state.quote.profilePricing||[]).filter(p=>!profileControls.has(p.key));
+  for(const profile of quantities.profiles){
+   const {key,description}=profile;
+   const {input,unitInput}=profileControls.get(key);
+   const rate=value(input,description+' price',10000);
+   if(input.value!=='')profilePricing.push({key,unit:unitInput.value,rate});
+  }
+  if(profilePricing.length)quote.profilePricing=profilePricing;
+  else delete quote.profilePricing;
   // Preserve existing edge-based quotes until the user edits a rate or unit.
   if(quote.pricing||baseLines.some(l=>l.rate!==pricing[l.key].rate||l.unit!==pricing[l.key].unit)){
    quote.pricing=pricing;
@@ -14333,21 +14399,46 @@ function setupPricing({getState,getSummary,getEdges,checkpoint,toast,download}){
   try{
    const quote=readQuote();
    const r=quoteTotals({...getState(),quote},getSummary(),edges,quantities);
+   let missingRate='';
+   const amount=(n,unit)=>n.toLocaleString('en-US',{maximumFractionDigits:3})+' '+(unit==='piece'?'pcs':unit==='sqft'?'ft²':'ft');
    for(const l of r.lines){
     const {qty,cost,row}=controls.get(l.key);
-    const quantity=l.quantity.toLocaleString('en-US',{maximumFractionDigits:3});
-    qty.textContent=quantity+' '+(l.unit==='piece'?'pcs':l.unit==='sqft'?'ft²':'ft');
+    if(l.category!=='trim'){
+     const used=r.profiles.filter(p=>p.category===l.category&&p.inherited).length;
+     qty.textContent='';
+     cost.textContent=used+' profile'+(used===1?'':'s');
+     continue;
+    }
+    qty.textContent=amount(l.quantity,l.unit);
     row.title=l.detail;row.classList.toggle('price-unavailable',!!l.notice);
     cost.textContent=l.rate>0&&l.quantity>0?money(l.amount):'—';
    }
-   el('group-panels').textContent=money(r.categories.roof+r.categories.wall);
-   el('group-trim').textContent=money(r.categories.trim);
+   for(const p of r.profiles){
+    const {input,unitInput,row,note,qty,cost,unitChosen,base}=profileControls.get(p.key);
+    const defaultUnit=controls.get(base).unitInput.value;
+    if(p.inherited&&!unitChosen)unitInput.value=defaultUnit;
+    const changedUnit=p.inherited&&unitInput.value!==defaultUnit;
+    const needsRate=changedUnit&&p.rate>0;
+    input.placeholder=p.inherited&&!changedUnit&&p.rate?String(p.rate):'0.00';
+    qty.textContent=amount(p[unitInput.value],unitInput.value);
+    cost.textContent=!changedUnit&&p.rate>0?money(p.amount):'—';
+    note.textContent=needsRate?'Enter price or select the default unit':p.inherited?(p.rate?'Default price':''):(p.rate?'':'Excluded');
+    note.hidden=!note.textContent;
+    row.title=changedUnit?'':p.detail;
+    row.classList.toggle('price-unavailable',!!p.notice||needsRate);
+    if(needsRate)missingRate='Enter a price for '+p.description+' or select '+unitNames[defaultUnit]+' to use the default.';
+   }
+   for(const [key] of groups){
+    const total=el('group-'+key);if(total)total.textContent=money(r.categories[key]);
+   }
+   if(missingRate)throw Error(missingRate);
    el('priceWarnings').textContent=r.notices.join(' ');el('priceWarnings').hidden=!r.notices.length;
    el('priceSub').textContent=money(r.subtotal);el('priceTax').textContent=money(r.tax);el('priceTotal').textContent=money(r.total);
    message.hidden=true;
    return quote;
   }catch(e){
    message.textContent=e.message;message.hidden=false;
+   for(const output of dialog.querySelectorAll('.price-group span,.price-row:not(.price-default) output'))output.textContent='—';
    for(const id of ['priceTotal','priceSub','priceTax'])el(id).textContent='—';
    return null;
   }
@@ -14366,8 +14457,9 @@ function setupPricing({getState,getSummary,getEdges,checkpoint,toast,download}){
   el('accessories').value=q.accessories.map(a=>[a.description,a.quantity,a.unitPrice].join(' | ')).join('\n');
   el('quoteNotes').value=q.notes;
   edges=getEdges();quantities=pricingQuantities(state,getSummary(),edges);
-  baseLines=quoteTotals(state,getSummary(),edges,quantities).lines;
-  makeRows();page(prices);update();
+  const initial=quoteTotals(state,getSummary(),edges,quantities);
+  baseLines=initial.lines;
+  makeRows(initial.profiles);page(prices);update();
   el('pricePDF').hidden=!download;
   el('pricePDF').disabled=!state.faces.length&&!quantities.items.Wall.piece;
   dialog.showModal();dialog.scrollTop=0;
@@ -14974,7 +15066,7 @@ function setupMaterialZones({getState,checkpoint,render,showDialog,toast,selectS
    }
    const defaults=[defaultName,panel.width&&inches(panel.width)].filter(Boolean).join(' · ');
    el('mzHint').textContent=side?
-    'Wall default'+(defaults?' · '+defaults:'')+'. Choose a panel to edit its finish. Choose Wall default to clear the override. Pricing uses one wall rate for all profiles.':
+    'Wall default'+(defaults?' · '+defaults:'')+'. Choose a panel to edit its finish. Choose Wall default to clear the override. Set a price for each profile in Price calculator.':
     'Choose each roof covering. Membrane and deck areas are excluded from metal roof panel quantities.';
    find.value='';
    find.hidden=(side?walls:faces).length<6;
@@ -15069,6 +15161,28 @@ function readPricing(raw){
   result[key]={unit:line.unit,rate:line.rate};
  }
  return result;
+}
+
+// Only explicit prices belong in the file. A profile can temporarily disappear
+// from the order, so validate its identity independently of today's geometry.
+function readProfilePricing(raw){
+ if(!Array.isArray(raw)||raw.length>2048)throw Error('Invalid panel profile pricing list');
+ const seen=new Set();
+ return Array.from(raw,line=>{
+  const {key,unit,rate}=line||{};
+  if(typeof key!=='string'||key.length>1024||seen.has(key))throw Error('Invalid or duplicate panel price key');
+  let parts;
+  try{parts=JSON.parse(key)}catch{throw Error('Invalid panel profile key')}
+  if(!Array.isArray(parts)||parts.length!==8||JSON.stringify(parts)!==key)throw Error('Invalid panel profile key');
+  const [side,id,name,width,gauge,pan,color,finish]=parts;
+  if(!['roof','wall'].includes(side)||!Number.isFinite(width)||width<1||width>120||
+   ![id,name,gauge,pan,color,finish].every(s=>typeof s==='string'&&!/[\u0000-\u001f\u007f]/.test(s))||
+   Boolean(id)===Boolean(name)||!/^#[a-f\d]{6}$/.test(color))throw Error('Invalid panel profile specification');
+  if(!['sqft','lf','piece'].includes(unit)||!Number.isFinite(rate)||rate<0||rate>10000)
+   throw Error('Invalid panel profile rate or unit');
+  seen.add(key);
+  return {key,unit,rate};
+ });
 }
 
 const FACE_TYPES=['Main roof','Dormer','Porch','Garage'];
@@ -15226,6 +15340,7 @@ function parseProject(input){
  const accessories=Array.isArray(sourceQuote.accessories)?sourceQuote.accessories.slice(0,100).map((item,index)=>({description:cleanText(item?.description||`Additional item ${index+1}`,120),quantity:finite(item?.quantity??0,0,100000,`additional item ${index+1} quantity`),unitPrice:finite(item?.unitPrice??0,0,1000000,`additional item ${index+1} price`)})).filter(item=>item.description&&item.quantity>0):[];
  const quote={projectName:cleanText(sourceQuote.projectName,120),number:cleanText(sourceQuote.number,50),date:cleanText(sourceQuote.date,20),validUntil:cleanText(sourceQuote.validUntil,20),taxRate:finite(sourceQuote.taxRate??0,0,100,'tax rate'),materialPricePerSqFt:finite(sourceQuote.materialPricePerSqFt??0,0,10000,'panel material price'),trimPrices,accessories,notes:cleanText(sourceQuote.notes,5000)};
  if(sourceQuote.pricing!==undefined)quote.pricing=readPricing(sourceQuote.pricing);
+ if(sourceQuote.profilePricing!==undefined)quote.profilePricing=readProfilePricing(sourceQuote.profilePricing);
  const sourceUi=raw.ui||{},views=['map','plan','three'],mapView=sourceUi.map||raw.view||null;
  const mapState=mapView?.center&&Number.isFinite(Number(mapView.center.lat))&&Number.isFinite(Number(mapView.center.lng))?{center:{lat:finite(mapView.center.lat,-85,85,'map latitude'),lng:finite(mapView.center.lng,-180,180,'map longitude')},zoom:finite(mapView.zoom??18,3,23,'map zoom')}:null;
  const selectedFaceId=faces.some(face=>face.id===sourceUi.selectedFaceId)?sourceUi.selectedFaceId:null,selectedOutlineId=outlines.some(outline=>outline.id===sourceUi.selectedOutlineId)?sourceUi.selectedOutlineId:null;
@@ -15362,7 +15477,7 @@ function parseProject(input){
  return {trim,walls,wallOpenings,wallFinishes,wallPanels,version:PROJECT_VERSION,address:cleanText(raw.address,300),origin,outlines,faces,building,settings:cleanSettings,materials,customer,quote,panelOverrides:Array.isArray(raw.panelOverrides)?structuredClone(raw.panelOverrides.slice(0,500)):[],ui};
 }
 
-return {PROJECT_VERSION,EDGE_TYPES,REPORT_EDGE_TYPES,PRICING_ITEMS,createProjectState,snapshotProject,parseProject};
+return {PROJECT_VERSION,EDGE_TYPES,REPORT_EDGE_TYPES,PRICING_ITEMS,readProfilePricing,createProjectState,snapshotProject,parseProject};
 };
 factories["report-import"]=function(){
 const {isPlannerReport}=use("report");
@@ -15420,7 +15535,7 @@ async function readReportModel(doc){
 return {verifyReportModel,readReportModel};
 };
 factories["report"]=function(){
-const {PRICING_ITEMS}=use("project");
+const {PRICING_ITEMS,readProfilePricing}=use("project");
 const {roofTrimLayout}=use("roof-trim");
 const {getPanelProfile,selectedPan}=use("panel-catalog");
 const {wallPanelLayout}=use("wall-panels");
@@ -15502,6 +15617,37 @@ const money=value=>Number(value||0).toLocaleString('en-US',{style:'currency',cur
 const number=(value,digits=1)=>Number(value||0).toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits});
 const feet=value=>{const inches=Math.round(Number(value||0)*12);return `${Math.floor(inches/12)}′ ${inches%12}″`};
 
+// Group actual ordered blanks. Location, seam offset and cut limits can
+// change quantities but never identify a different product.
+function panelProfiles(state,summary,wall){
+ const groups=new Map();
+ const clean=(v,max)=>String(v??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max).replace(/\s+/g,' ');
+ for(const [category,rows] of [['roof',summary.rows||[]],['wall',wall.rows]]){
+  const roof=category==='roof';
+  for(const r of rows){
+   if(!r.panels?.length||r.face?.covering||r.settings?.reference)continue;
+   const defaults=roof&&!r.face?.panelSettings;
+   const s=defaults?{...state.settings,...state.materials}:r.settings;
+   const profile=getPanelProfile(s.profileId,category),pan=selectedPan(profile,s.width,s.panStyle);
+   const name=profile?.name||clean(s.panelType,80)||(roof?'Standing seam':'Wall siding');
+   const gauge=clean(s.gauge,30)||(defaults?'26 ga':'Unspecified');
+   const color=s.color.toLowerCase(),finish=clean(s.colorName,60)||'Custom color';
+   const key=JSON.stringify([category,profile?.id||'',profile?'':name.toLowerCase(),s.width,
+    gauge.toLowerCase(),pan?.id||'',color,finish.toLowerCase()]);
+   if(!groups.has(key)){
+    const description=(roof?'Roof':'Wall')+' · '+name+' · '+s.width+'″';
+    const spec=[gauge==='Unspecified'?'Gauge unspecified':gauge,
+     finish.toLowerCase()==='custom color'?color:finish,pan?.label].filter(Boolean).join(' · ');
+    groups.set(key,{key,category,description,spec,width:s.width,inches:0,piece:0});
+   }
+   const group=groups.get(key);
+   group.piece+=r.panels.length;
+   for(const panel of r.panels)group.inches+=Math.round(panel.length*12);
+  }
+ }
+ return Array.from(groups.values(),({inches,width,...group})=>({...group,lf:inches/12,sqft:inches*width/144}));
+}
+
 // Quantities are captured once while a price editor is open. On reports
 // and on the next edit, derive them again from current cuts and trim runs.
 function pricingQuantities(state,summary,edgeTotals={}){
@@ -15522,7 +15668,7 @@ function pricingQuantities(state,summary,edgeTotals={}){
   items[key]={lf:row?row.length:edge,piece:row?.pieces||0,edge,
    enabled:Boolean(row),modeled:units.includes('piece')};
  }
- return {items,trimWarnings:trim.warnings.length};
+ return {items,profiles:panelProfiles(state,summary,wall),trimWarnings:trim.warnings.length};
 }
 
 // Keep integer cents for sums and tax. Round each extension only after
@@ -15538,8 +15684,10 @@ function basis(quantity,label,rate){
  return qty+(label?' '+label:'')+' × '+price;
 }
 function quoteTotals(state,summary,edgeTotals={},cached){
- const {items,trimWarnings}=cached||pricingQuantities(state,summary,edgeTotals);
- const quote=state.quote,rows=[],lines=[],notices=[];
+ const {items,profiles:groups=[],trimWarnings}=cached||pricingQuantities(state,summary,edgeTotals);
+ const quote=state.quote,rows=[],lines=[],profiles=[],notices=[];
+ const prices=new Map(readProfilePricing(quote.profilePricing===undefined?[]:quote.profilePricing).map(p=>[p.key,p]));
+ const anyOverride=groups.some(p=>prices.has(p.key));
  const cents={roof:0,wall:0,trim:0,extras:0};
  // Old quote files price measured edges even if trim has not been
  // applied. New prices replace that table, never add to it.
@@ -15567,6 +15715,28 @@ function quoteTotals(state,summary,edgeTotals={},cached){
   }
   const line={key,description,unit,quantity,rate,category,detail,amount:value/100,notice};
   lines.push(line);
+  if(panel){
+   const side=groups.filter(g=>g.category===category);
+   // Round once at the old aggregate quantity unless this side actually
+   // uses profile prices. Editing the other side must not move a penny.
+   const split=side.some(g=>prices.has(g.key));
+   for(const g of side){
+    const saved=prices.get(g.key),u=saved?.unit??unit,r=saved?.rate??rate;
+    const q=side.length===1&&!split?quantity:g[u],extension=priceCents(q*r);
+    const label=u==='sqft'?'sq ft blanks':u==='lf'?'linear ft blanks':'panels';
+    const warning=prices.size&&r===0?g.description+' · '+g.spec+' has no price. Excluded from total.':'';
+    if(warning)notices.push(warning);
+    const profile={...g,unit:u,rate:r,quantity:q,amount:extension/100,detail:basis(q,label,r),
+     notice:warning,inherited:!saved};
+    profiles.push(profile);
+    if(split&&r>0&&q>0){rows.push(profile);cents[category]+=extension;}
+   }
+   if(split)continue;
+   if(anyOverride&&side.length===1&&rate>0&&quantity>0){
+    rows.push(profiles.at(-1));cents[category]+=value;
+    continue;
+   }
+  }
   if(rate>0&&quantity>0){rows.push(line);cents[category]+=value;}
  }
  if(trimWarnings&&!legacy&&rows.some(line=>line.category==='trim'&&items[line.key].enabled))
@@ -15580,7 +15750,7 @@ function quoteTotals(state,summary,edgeTotals={},cached){
  const tax=priceCents(subtotal/100*(quote.taxRate||0)/100);
  if(!Number.isSafeInteger(subtotal+tax))throw Error('Estimate exceeds the supported range.');
  const categories=Object.fromEntries(Object.entries(cents).map(([k,v])=>[k,v/100]));
- return {rows,lines,categories,notices,subtotal:subtotal/100,tax:tax/100,total:(subtotal+tax)/100};
+ return {rows,lines,profiles,categories,notices,subtotal:subtotal/100,tax:tax/100,total:(subtotal+tax)/100};
 }
 
 function materialName(profile,settings,name){
@@ -15647,17 +15817,21 @@ function trimMaterials(state){
 function buildReportHtml({state,summary,edgeTotals,cutGroups,images=[],reportType='full',logo=''}){
  const option=REPORT_TYPES[reportType]||REPORT_TYPES.full,totals=quoteTotals(state,summary,edgeTotals),edgeTypes=['Ridge','Hip','Valley','Rake','Eave','Flashing'];
  const address=state.address||'Address not entered',title=state.quote.projectName||'Roofing project',date=state.quote.date||new Date().toISOString().slice(0,10);
- const estimateRows=totals.rows.length?totals.rows.map(row=>`<tr><td>${escape(row.description)}</td><td>${escape(row.detail)}</td><td class="money">${money(row.amount)}</td></tr>`).join(''):'<tr><td colspan="3">No priced quantities in this estimate.</td></tr>';
+ const estimateRows=totals.rows.length?totals.rows.map(row=>{
+  const label=escape(row.description);
+  const item=row.spec?`<b>${label}</b><small>${escape(row.spec)}</small>`:label;
+  return `<tr><td>${item}</td><td>${escape(row.detail)}</td><td class="money">${money(row.amount)}</td></tr>`;
+ }).join(''):'<tr><td colspan="3">No priced quantities in this estimate.</td></tr>';
  const costSummary=totals.rows.length?'<div class="cards costs">'+
   [['Roof panels','roof'],['Wall panels','wall'],['Trim','trim'],['Additional items','extras']]
-   .map(([name,key])=>'<div><span>'+name+'</span><b>'+money(totals.categories[key])+'</b></div>').join('')+'</div>':'';
+   .map(([name,key])=>'<div><span>'+name+'</span><b>'+(totals.rows.some(r=>r.category===key)?money(totals.categories[key]):'Not priced')+'</b></div>').join('')+'</div>':'';
  const costNotes=totals.notices.length?'<p class="notice">'+totals.notices.map(escape).join('<br>')+'</p>':'';
  const costBasis=totals.rows.length?'<p>Only priced items are included. Calculations use unrounded quantities. Panel area and length use order blanks. Trim by the foot uses installed length. Stock pieces include the selected overlap.</p>':'';
  const measurements=option.measurements?`<section><h2>Roof measurements</h2>${state.faces.some(f=>f.covering)?'<p>Gross areas include membrane and metal deck. Those surfaces are excluded from roof panel and trim quantities.</p>':''}<div class="cards"><div><span>Plan area</span><b>${number(summary.flat)} ft²</b></div><div><span>Sloped area</span><b>${number(summary.surface)} ft²</b></div><div><span>Roof squares</span><b>${number(summary.surface/100,2)}</b></div><div><span>Roof planes</span><b>${state.faces.length}</b></div></div><h3>Roof-edge totals</h3><table><thead><tr>${edgeTypes.map(type=>`<th>${type}</th>`).join('')}</tr></thead><tbody><tr>${edgeTypes.map(type=>`<td>${feet(edgeTotals[type]||0)}</td>`).join('')}</tr></tbody></table></section>`:'';
  const selectedRoof=roofSelections(state,summary);
  const materials=option.material?`<section><h2>Roof material and cut summary</h2><p>${selectedRoof?'Profiles and coverage are listed by plane. '+(state.settings.offsetInches?'Panel shift '+escape(state.settings.offsetInches)+'″ · ':''):`<b>${escape(materialName(getPanelProfile(state.settings.profileId,'roof'),state.settings,state.materials.panelType))}</b> · ${escape(state.materials.gauge)} · ${escape(state.settings.width)}″ effective coverage · ${state.settings.offsetInches?'Panel shift '+escape(state.settings.offsetInches)+'″ · ':''}${escape(state.settings.allowance)}″ total end allowance · `}${state.settings.groupPanelLengths?'Lengths matched within 1″ on each surface':'Individual lengths rounded up to 1″'}</p><div class="cards"><div><span>Panels</span><b>${summary.count}</b></div><div><span>Longest cut</span><b>${feet(summary.longest)}</b></div><div><span>Blank material</span><b>${number(summary.orderArea)} ft²</b></div><div><span>Overlength</span><b>${summary.oversize}</b></div></div><table><thead><tr><th>Roof plane</th><th>Panel length</th><th>Quantity</th><th>Status</th></tr></thead><tbody>${(selectedRoof?.cuts||cutGroups).map(row=>`<tr><td>${escape(row.name)}${row.spec?'<br>'+escape(row.spec):''}</td><td>${feet(row.length)}</td><td>${row.qty}</td><td>${row.oversize?'Exceeds entered maximum':'Field verify'}</td></tr>`).join('')||'<tr><td colspan="4">No panel cuts calculated.</td></tr>'}</tbody></table></section>`:'';
  const renders=option.views&&images.length?`<section class="page-break"><h2>${option.panels?'3D roof and calculated panel layout':'3D roof views'}</h2><div class="renders">${images.map(image=>`<figure><img src="${image.data}" alt="${escape(image.label)}"><figcaption>${escape(image.label)}</figcaption></figure>`).join('')}</div></section>`:'';
- return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)} — ${REPORT_APP}</title><style>@page{size:letter;margin:.55in}*{box-sizing:border-box}body{font:12px/1.45 Arial,sans-serif;color:#173043;margin:0}${REPORT_HEADER_CSS}.meta{float:right;text-align:right;margin-left:12px;max-width:40%;overflow-wrap:anywhere}.customer{clear:both}tr{break-inside:avoid}h2,h3{break-after:avoid}h1{font-size:25px;margin:0 0 4px}h2{font-size:17px;color:#0b6688;border-bottom:1px solid #acd6e5;padding-bottom:5px;margin:22px 0 10px}h3{font-size:13px;margin:16px 0 6px}.customer{display:grid;grid-template-columns:1fr 1fr;gap:20px}.customer p{margin:3px 0}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.cards div{border:1px solid #b8d2dd;background:#f2f8fa;padding:9px}.cards span{display:block;color:#587587;font-size:10px;text-transform:uppercase}.cards b{font-size:14px;overflow-wrap:anywhere}.costs,.totals{break-inside:avoid}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{padding:7px;border-bottom:1px solid #c9dce4;text-align:left}th{background:#e7f4f8;color:#164e67}.money{text-align:right}.totals{width:290px;margin:10px 0 0 auto}.totals div{display:flex;justify-content:space-between;padding:5px}.totals .grand{font-size:16px;font-weight:bold;border-top:2px solid #1aaed9}.renders{display:grid;grid-template-columns:1fr 1fr;gap:12px}.renders figure{margin:0;border:1px solid #b7cfda;padding:6px;break-inside:avoid}.renders img{display:block;width:100%;background:#0a2032}.renders figcaption{text-align:center;font-weight:bold;padding:5px}.notice{margin-top:25px;padding:10px;border-left:4px solid #d49a1f;background:#fff7df;font-size:10px}.notes{white-space:pre-wrap}.page-break{break-before:page}@media print{.page-break{break-before:page}.renders img{max-height:1.92in;object-fit:contain}.notice{break-inside:avoid;margin-top:12px}}</style></head><body>${reportFrame(logo,`<div class="meta"><b>${escape(state.quote.number?'Quote '+state.quote.number:'Customer estimate')}</b><br>${escape(date)}${state.quote.validUntil?`<br>Valid through ${escape(state.quote.validUntil)}`:''}</div><h1>${escape(title)}</h1><p>${escape(address)}</p><div class="customer"><div><h2>Prepared for</h2><p><b>${escape(state.customer.name||'Customer')}</b></p><p>${escape(state.customer.company)}</p><p>${escape(state.customer.phone)}</p><p>${escape(state.customer.email)}</p></div><div><h2>Roof system</h2>${selectedRoof?.system||`<p><b>${escape(materialName(getPanelProfile(state.settings.profileId,'roof'),state.settings,state.materials.panelType))}</b></p><p>${escape(state.materials.gauge)} · ${escape(state.settings.width)}″ coverage</p><p>Selected color: <span style="display:inline-block;width:10px;height:10px;background:${escape(state.settings.color)};border:1px solid #666"></span> ${escape(state.settings.color)}</p>`}</div></div>${measurements}<section><h2>Estimate</h2>${costSummary}<table><thead><tr><th>Item</th><th>Quantity / basis</th><th class="money">Amount</th></tr></thead><tbody>${estimateRows}</tbody></table><div class="totals"><div><span>Subtotal</span><b>${money(totals.subtotal)}</b></div><div><span>Tax (${number(state.quote.taxRate,2)}%)</span><b>${money(totals.tax)}</b></div><div class="grand"><span>Total</span><b>${money(totals.total)}</b></div></div>${costBasis}${costNotes}</section>${materials}${option.material?wallMaterials(state)+trimMaterials(state):''}${renders}${state.quote.notes?`<section><h2>Notes</h2><div class="notes">${escape(state.quote.notes)}</div></section>`:''}<p class="notice"><b>Estimate notice:</b> Aerial measurements, panel quantities, cut lengths, trim totals, and pricing must be verified against field measurements, manufacturer requirements, and fabricator review before ordering. Panel blanks are conservative estimates; offcut nesting and engineered laps are not included.</p>`)}</body></html>`;
+ return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)} — ${REPORT_APP}</title><style>@page{size:letter;margin:.55in}*{box-sizing:border-box}body{font:12px/1.45 Arial,sans-serif;color:#173043;margin:0}${REPORT_HEADER_CSS}.meta{float:right;text-align:right;margin-left:12px;max-width:40%;overflow-wrap:anywhere}.customer{clear:both}tr{break-inside:avoid}h2,h3{break-after:avoid}h1{font-size:25px;margin:0 0 4px}h2{font-size:17px;color:#0b6688;border-bottom:1px solid #acd6e5;padding-bottom:5px;margin:22px 0 10px}h3{font-size:13px;margin:16px 0 6px}.customer{display:grid;grid-template-columns:1fr 1fr;gap:20px}.customer p{margin:3px 0}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.cards div{border:1px solid #b8d2dd;background:#f2f8fa;padding:9px}.cards span{display:block;color:#587587;font-size:10px;text-transform:uppercase}.cards b{font-size:14px;overflow-wrap:anywhere}.costs,.totals{break-inside:avoid}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{padding:7px;border-bottom:1px solid #c9dce4;text-align:left}th{background:#e7f4f8;color:#164e67}.money{text-align:right}.prices{table-layout:fixed}.prices td,.notice{overflow-wrap:anywhere}.prices td{vertical-align:top}.prices .money{width:21%}.prices small{display:block;font-size:11px;color:#466276;margin-top:2px}.totals{width:290px;margin:10px 0 0 auto}.totals div{display:flex;justify-content:space-between;padding:5px}.totals .grand{font-size:16px;font-weight:bold;border-top:2px solid #1aaed9}.renders{display:grid;grid-template-columns:1fr 1fr;gap:12px}.renders figure{margin:0;border:1px solid #b7cfda;padding:6px;break-inside:avoid}.renders img{display:block;width:100%;background:#0a2032}.renders figcaption{text-align:center;font-weight:bold;padding:5px}.notice{margin-top:25px;padding:10px;border-left:4px solid #d49a1f;background:#fff7df;font-size:10px}.notes{white-space:pre-wrap}.page-break{break-before:page}@media print{.page-break{break-before:page}.renders img{max-height:1.92in;object-fit:contain}.notice{break-inside:avoid;margin-top:12px}}</style></head><body>${reportFrame(logo,`<div class="meta"><b>${escape(state.quote.number?'Quote '+state.quote.number:'Customer estimate')}</b><br>${escape(date)}${state.quote.validUntil?`<br>Valid through ${escape(state.quote.validUntil)}`:''}</div><h1>${escape(title)}</h1><p>${escape(address)}</p><div class="customer"><div><h2>Prepared for</h2><p><b>${escape(state.customer.name||'Customer')}</b></p><p>${escape(state.customer.company)}</p><p>${escape(state.customer.phone)}</p><p>${escape(state.customer.email)}</p></div><div><h2>Roof system</h2>${selectedRoof?.system||`<p><b>${escape(materialName(getPanelProfile(state.settings.profileId,'roof'),state.settings,state.materials.panelType))}</b></p><p>${escape(state.materials.gauge)} · ${escape(state.settings.width)}″ coverage</p><p>Selected color: <span style="display:inline-block;width:10px;height:10px;background:${escape(state.settings.color)};border:1px solid #666"></span> ${escape(state.settings.color)}</p>`}</div></div>${measurements}<section><h2>Estimate</h2>${costSummary}<table class="prices"><thead><tr><th>Item</th><th>Quantity × unit price</th><th class="money">Amount</th></tr></thead><tbody>${estimateRows}</tbody></table><div class="totals"><div><span>Subtotal</span><b>${money(totals.subtotal)}</b></div><div><span>Tax (${number(state.quote.taxRate,2)}%)</span><b>${money(totals.tax)}</b></div><div class="grand"><span>Total</span><b>${money(totals.total)}</b></div></div>${costBasis}${costNotes}</section>${materials}${option.material?wallMaterials(state)+trimMaterials(state):''}${renders}${state.quote.notes?`<section><h2>Notes</h2><div class="notes">${escape(state.quote.notes)}</div></section>`:''}<p class="notice"><b>Estimate notice:</b> Aerial measurements, panel quantities, cut lengths, trim totals, and pricing must be verified against field measurements, manufacturer requirements, and fabricator review before ordering. Panel blanks are conservative estimates; offcut nesting and engineered laps are not included.</p>`)}</body></html>`;
 }
 
 return {REPORT_APP,REPORT_TAGLINE,reportLogoData,REPORT_HEADER_CSS,reportFrame,printDocument,isPlannerReport,REPORT_TYPES,pricingQuantities,quoteTotals,buildReportHtml};
@@ -24266,13 +24440,16 @@ async function buildProjectFile(input,mode,includePlans,progress){
    y+=62;
    head();
    for(const [i,q] of rows.entries()){
-    const columns=[q.description,q.detail].map((s,j)=>linesFor(s,widths[j]-14,9.45,false));
-    const h=10+12*Math.max(1,...columns.map(c=>c.length));
+    const name=linesFor(q.description,widths[0]-14,9.45,!!q.spec);
+    const detail=linesFor(q.detail,widths[1]-14,9.45,false);
+    const spec=q.spec?linesFor(q.spec,widths[0]+widths[1]-14,8.7,false):[];
+    const mainHeight=12*Math.max(1,name.length,detail.length);
+    const h=10+mainHeight+11*spec.length;
     if(y+h>730){start('Estimate, continued');head();}
     if(i%2===0)rect(40,y,532,h,C.faint);
-    for(const [j,lines] of columns.entries()){
-     for(const [k,value] of lines.entries())txt(value,47+j*widths[0],y+6+12*k,9.45);
-    }
+    name.forEach((s,k)=>txt(s,47,y+6+12*k,9.45,{bold:!!q.spec}));
+    detail.forEach((s,k)=>txt(s,47+widths[0],y+6+12*k,9.45));
+    spec.forEach((s,k)=>txt(s,47,y+6+mainHeight+11*k,8.7,{color:C.muted}));
     txt(money(q.amount),565,y+6,9.45,{align:'right',maxWidth:widths[2]-14});
     y+=h;
    }
@@ -24298,7 +24475,7 @@ async function buildProjectFile(input,mode,includePlans,progress){
    if(y+36>730)start('Estimate, continued');
    tag(label,40,y);y+=18;
    for(const value of values){
-    if(y+14>730)start('Estimate, continued');
+    if(y+14>730){start('Estimate, continued');tag(label,40,y);y+=18;}
     txt(value,40,y,10,{color});y+=14;
    }
    y+=12;

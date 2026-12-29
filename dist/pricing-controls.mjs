@@ -7,6 +7,7 @@ const fields={customerName:['customer','name'],customerCompany:['customer','comp
 
 export function setupPricing({getState,getSummary,getEdges,checkpoint,toast,download}){
  const el=id=>document.getElementById(id),dialog=el('quoteDialog'),controls=new Map();
+ const profileControls=new Map();
  const live=el('livePrices');
  let quantities,edges,baseLines,queued=false;
  const groups=[['roof','Roof panels'],['wall','Wall panels'],['trim','Trim & flashing'],['extras','Additional items']];
@@ -19,7 +20,7 @@ export function setupPricing({getState,getSummary,getEdges,checkpoint,toast,down
    live.replaceChildren();
    live.hidden=true;
    const priced=q.pricing?Object.values(q.pricing).some(v=>v.rate):q.materialPricePerSqFt||Object.values(q.trimPrices||{}).some(Boolean);
-   if(!priced&&!q.accessories?.length)return;
+   if(!priced&&!q.profilePricing?.some(p=>p.rate>0)&&!q.accessories?.length)return;
    live.hidden=false;
    try{
     const result=quoteTotals(state,getSummary(),getEdges());
@@ -36,31 +37,73 @@ export function setupPricing({getState,getSummary,getEdges,checkpoint,toast,down
    }catch(error){live.textContent=error.message;}
   });
  }
- function makeRows(){
+ function makeRows(profiles){
   const container=el('priceRows');
-  controls.clear();container.replaceChildren();
-  for(const [category,group] of [['panels','Panel material'],['trim','Trim & flashing']]){
-   const title=document.createElement('div'),amount=document.createElement('span');
-   title.className='price-group';amount.id='group-'+category;title.append(group,amount);container.append(title);
-   for(const line of baseLines){
-    const {key,description,rate,unit}=line,panel=key==='Roof'||key==='Wall';
-    if(panel!==(category==='panels'))continue;
-    const units=PRICING_ITEMS.find(p=>p.key===key).units;
-    const row=document.createElement('div'),name=document.createElement('span'),qty=document.createElement('span');
-    const unitInput=document.createElement('select'),input=document.createElement('input'),cost=document.createElement('output');
-    row.className='price-row';name.textContent=description;
-    unitInput.id='unit'+key;unitInput.setAttribute('aria-label',description+' unit');
-    for(const u of units)unitInput.add(new Option(unitNames[u],u));
-    unitInput.value=unit;
-    input.type='number';input.inputMode='decimal';input.id=key==='Roof'?'panelPrice':'price'+key;
-    input.setAttribute('aria-label',description+' unit price');input.placeholder='0.00';
-    input.min='0';input.max='10000';input.step='any';input.value=rate?String(rate):'';
-    cost.setAttribute('aria-label',description+' amount');
-    const fixed=document.createElement('span');fixed.textContent=unitNames[unit];fixed.className='unit-fixed';
-    row.append(name,units.length===1?fixed:unitInput,qty,input,cost);container.append(row);
-    controls.set(key,{input,unitInput,qty,cost,row});
-   }
+  controls.clear();profileControls.clear();container.replaceChildren();
+  function title(category,group){
+   const heading=document.createElement('div'),amount=document.createElement('span');
+   heading.className='price-group';amount.id='group-'+category;
+   heading.append(group,amount);container.append(heading);
   }
+  function addRow(parent,line,mode){
+   const {key,description,unit,rate}=line;
+   const profile=mode==='profile',fallback=mode==='default';
+   const base=profile?(line.category==='roof'?'Roof':'Wall'):key;
+   const units=PRICING_ITEMS.find(p=>p.key===base).units;
+   const row=document.createElement('div'),name=document.createElement('span'),qty=document.createElement('span');
+   const unitInput=document.createElement('select'),input=document.createElement('input'),cost=document.createElement('output');
+   const tag=profile?'Profile'+profileControls.size:key;
+   const label=fallback?base+' default':description;
+   row.className='price-row price-'+mode;
+   name.textContent=profile?label.replace(/^(?:Roof|Wall)\s*·\s*/i,''):label;
+   const note=document.createElement('small');
+   if(profile){
+    const spec=document.createElement('small');
+    spec.textContent=line.spec;
+    name.append(spec,note);
+    row.dataset.category=line.category;
+   }
+   const accessible=profile?[description,line.spec].filter(Boolean).join(', '):description;
+   unitInput.id='unit'+tag;unitInput.setAttribute('aria-label',accessible+' unit');
+   for(const u of units)unitInput.add(new Option(unitNames[u],u));
+   unitInput.value=unit;
+   input.type='number';input.inputMode='decimal';input.id=tag==='Roof'?'panelPrice':'price'+tag;
+   input.setAttribute('aria-label',accessible+' unit price');input.placeholder='0.00';
+   input.min='0';input.max='10000';input.step='any';
+   input.value=profile?(line.inherited?'':String(rate)):(rate?String(rate):'');
+   cost.setAttribute('aria-label',accessible+(fallback?' use':' amount'));
+   const fixed=document.createElement('span');fixed.textContent=unitNames[unit];fixed.className='unit-fixed';
+   row.append(name,units.length===1?fixed:unitInput,qty,input,cost);parent.append(row);
+   const control={input,unitInput,qty,cost,row,note,base};
+   if(profile){
+    // Switching the unit first should preview the right quantity. It must
+    // never silently turn the default square foot price into a piece price.
+    unitInput.oninput=()=>{control.unitChosen=true;};
+    unitInput.onchange=()=>{control.unitChosen=true;};
+    input.oninput=()=>{if(!input.value&&!input.validity.badInput)control.unitChosen=false;};
+    profileControls.set(key,control);
+   }else controls.set(key,control);
+  }
+  for(const [category,group] of groups.slice(0,2)){
+   const active=profiles.filter(line=>line.category===category);
+   if(!active.length)continue;
+   title(category,group);
+   for(const line of active)addRow(container,line,'profile');
+  }
+  const defaults=document.createElement('details'),caption=document.createElement('summary');
+  defaults.id='priceDefaults';defaults.open=!profiles.length;
+  caption.textContent='Default panel prices';
+  const help=document.createElement('p');
+  help.className='price-basis';
+  help.textContent=profiles.length?'These rates apply only to profiles with a blank price.':'Add panels to see individual profiles. You can set default prices now.';
+  defaults.append(caption,help);container.append(defaults);
+  const trim=[];
+  for(const line of baseLines){
+   if(line.category==='trim')trim.push(line);
+   else addRow(defaults,line,'default');
+  }
+  title('trim','Trim & flashing');
+  for(const line of trim)addRow(container,line,'trim');
  }
  function readQuote(){
   const state=getState(),pricing={},accessories=[];
@@ -84,6 +127,15 @@ export function setupPricing({getState,getSummary,getEdges,checkpoint,toast,down
    accessories.push({description:description.slice(0,120),quantity,unitPrice});
   }
   const quote={...state.quote,taxRate:value(el('taxRate'),'tax rate',100),accessories,notes:el('quoteNotes').value.slice(0,5000)};
+  const profilePricing=(state.quote.profilePricing||[]).filter(p=>!profileControls.has(p.key));
+  for(const profile of quantities.profiles){
+   const {key,description}=profile;
+   const {input,unitInput}=profileControls.get(key);
+   const rate=value(input,description+' price',10000);
+   if(input.value!=='')profilePricing.push({key,unit:unitInput.value,rate});
+  }
+  if(profilePricing.length)quote.profilePricing=profilePricing;
+  else delete quote.profilePricing;
   // Preserve existing edge-based quotes until the user edits a rate or unit.
   if(quote.pricing||baseLines.some(l=>l.rate!==pricing[l.key].rate||l.unit!==pricing[l.key].unit)){
    quote.pricing=pricing;
@@ -97,21 +149,46 @@ export function setupPricing({getState,getSummary,getEdges,checkpoint,toast,down
   try{
    const quote=readQuote();
    const r=quoteTotals({...getState(),quote},getSummary(),edges,quantities);
+   let missingRate='';
+   const amount=(n,unit)=>n.toLocaleString('en-US',{maximumFractionDigits:3})+' '+(unit==='piece'?'pcs':unit==='sqft'?'ft²':'ft');
    for(const l of r.lines){
     const {qty,cost,row}=controls.get(l.key);
-    const quantity=l.quantity.toLocaleString('en-US',{maximumFractionDigits:3});
-    qty.textContent=quantity+' '+(l.unit==='piece'?'pcs':l.unit==='sqft'?'ft²':'ft');
+    if(l.category!=='trim'){
+     const used=r.profiles.filter(p=>p.category===l.category&&p.inherited).length;
+     qty.textContent='';
+     cost.textContent=used+' profile'+(used===1?'':'s');
+     continue;
+    }
+    qty.textContent=amount(l.quantity,l.unit);
     row.title=l.detail;row.classList.toggle('price-unavailable',!!l.notice);
     cost.textContent=l.rate>0&&l.quantity>0?money(l.amount):'—';
    }
-   el('group-panels').textContent=money(r.categories.roof+r.categories.wall);
-   el('group-trim').textContent=money(r.categories.trim);
+   for(const p of r.profiles){
+    const {input,unitInput,row,note,qty,cost,unitChosen,base}=profileControls.get(p.key);
+    const defaultUnit=controls.get(base).unitInput.value;
+    if(p.inherited&&!unitChosen)unitInput.value=defaultUnit;
+    const changedUnit=p.inherited&&unitInput.value!==defaultUnit;
+    const needsRate=changedUnit&&p.rate>0;
+    input.placeholder=p.inherited&&!changedUnit&&p.rate?String(p.rate):'0.00';
+    qty.textContent=amount(p[unitInput.value],unitInput.value);
+    cost.textContent=!changedUnit&&p.rate>0?money(p.amount):'—';
+    note.textContent=needsRate?'Enter price or select the default unit':p.inherited?(p.rate?'Default price':''):(p.rate?'':'Excluded');
+    note.hidden=!note.textContent;
+    row.title=changedUnit?'':p.detail;
+    row.classList.toggle('price-unavailable',!!p.notice||needsRate);
+    if(needsRate)missingRate='Enter a price for '+p.description+' or select '+unitNames[defaultUnit]+' to use the default.';
+   }
+   for(const [key] of groups){
+    const total=el('group-'+key);if(total)total.textContent=money(r.categories[key]);
+   }
+   if(missingRate)throw Error(missingRate);
    el('priceWarnings').textContent=r.notices.join(' ');el('priceWarnings').hidden=!r.notices.length;
    el('priceSub').textContent=money(r.subtotal);el('priceTax').textContent=money(r.tax);el('priceTotal').textContent=money(r.total);
    message.hidden=true;
    return quote;
   }catch(e){
    message.textContent=e.message;message.hidden=false;
+   for(const output of dialog.querySelectorAll('.price-group span,.price-row:not(.price-default) output'))output.textContent='—';
    for(const id of ['priceTotal','priceSub','priceTax'])el(id).textContent='—';
    return null;
   }
@@ -130,8 +207,9 @@ export function setupPricing({getState,getSummary,getEdges,checkpoint,toast,down
   el('accessories').value=q.accessories.map(a=>[a.description,a.quantity,a.unitPrice].join(' | ')).join('\n');
   el('quoteNotes').value=q.notes;
   edges=getEdges();quantities=pricingQuantities(state,getSummary(),edges);
-  baseLines=quoteTotals(state,getSummary(),edges,quantities).lines;
-  makeRows();page(prices);update();
+  const initial=quoteTotals(state,getSummary(),edges,quantities);
+  baseLines=initial.lines;
+  makeRows(initial.profiles);page(prices);update();
   el('pricePDF').hidden=!download;
   el('pricePDF').disabled=!state.faces.length&&!quantities.items.Wall.piece;
   dialog.showModal();dialog.scrollTop=0;

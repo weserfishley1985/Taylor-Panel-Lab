@@ -1,5 +1,14 @@
 # Release record
 
+## Price roof and wall profiles separately
+
+R3 • project format v17 • revision identified by this release commit. The price calculator accepts a separate unit and USD rate for each combination of roof or wall, product, coverage, gauge, finish and pan style. The takeoff estimate and print reports show the matching ordered quantities, rates and amounts.
+
+- **Decision** — Use optional profile prices in the project quote. A blank price inherits the category rate and unit. Zero excludes a profile. A price for an absent product is retained without billing it. Reference surfaces are excluded. Rate changes leave the cuts alone. Existing quotes keep aggregate rounding until a profile on that side is priced. The planner rounds priced lines to cents before adding tax.
+- **Calculation and export checks passed.** From a blank project the original 25-sheet drawing produced 300 metal roof blanks and 796 wall blanks in three profiles. A separate test applied two metal products to the original membrane slopes. The resulting 461 roof and 796 wall blanks produced five profile charges. The ordered widths and inch lengths in the CSV independently reproduced each amount using a mix of square feet, linear feet and pieces. The calculator and 18- and 21-page PDFs agreed. The cut list was identical before and after pricing. Sample rates and drawings remain local.
+- **Regression checks passed.** 61 local suites and nine opening and takeoff suites across source and all three delivered pages. Fresh desktop and 390 px touch imports, fallback rendering, saved rate validation and round-trip, inactive prices, legacy trim, zero rates, tax, portable quote exclusion and printed output were exercised. The report check produced 13 PDFs totaling 67 pages.
+- **Limits and recovery.** These are planning estimates. Check substitutions, unpriced materials, long runs, slope compatibility and site dimensions before ordering. Prices are in saved project files and visible estimates. The embedded model omits them. Earlier v17 readers may discard the optional prices on save. Keep the original project backup and use this release or later for profile pricing. The planner maintainer can revert this release to [bb7ab98](https://github.com/weserfishley1985/Taylor-Panel-Lab/commit/bb7ab98c4c80b9d4f85beed0c190101f25310844) for the prior category-based pricing.
+
 ## Choose panels by roof plane or wall
 
 R3 • project format v17 • revision identified by this release commit. In Plan or 3D choose Change panels, then Single, Multiple or Auto section. Select on the drawing or by name. Review the highlighted surfaces before applying. Undo reverses a batch. Use the roof or wall default to clear an assignment, or Restore covering for a converted reference roof. Older project files through v16 remain readable. Use this release or newer to open a v17 save.

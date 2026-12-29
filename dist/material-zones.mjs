@@ -235,7 +235,7 @@ export function setupMaterialZones({getState,checkpoint,render,showDialog,toast,
    }
    const defaults=[defaultName,panel.width&&inches(panel.width)].filter(Boolean).join(' · ');
    el('mzHint').textContent=side?
-    'Wall default'+(defaults?' · '+defaults:'')+'. Choose a panel to edit its finish. Choose Wall default to clear the override. Pricing uses one wall rate for all profiles.':
+    'Wall default'+(defaults?' · '+defaults:'')+'. Choose a panel to edit its finish. Choose Wall default to clear the override. Set a price for each profile in Price calculator.':
     'Choose each roof covering. Membrane and deck areas are excluded from metal roof panel quantities.';
    find.value='';
    find.hidden=(side?walls:faces).length<6;

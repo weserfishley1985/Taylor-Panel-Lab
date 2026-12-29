@@ -107,7 +107,16 @@ Open **Panels & 3D** and choose **Change panels** in Plan or 3D. In a shared pro
 3. Choose a profile, coverage width, gauge, pan style and finish. Check the number of surfaces on the **Apply** button, then click it. Repeat for any sections that need different panels.
 4. Choose **Done** and **View cut list** to check quantities and length warnings. **Undo** reverses one batch. Choose **Save project** to keep your changes in a copy.
 
-Membrane and deck roofs start with zero metal panels. Assigning a metal profile adds the selected plane to the metal takeoff. **Restore covering** returns it to its original covering. Verify substitutions and overlength cuts before ordering. The price calculator uses one roof rate and one wall rate across profiles.
+Membrane and deck roofs start with zero metal panels. Assigning a metal profile adds the selected plane to the metal takeoff. **Restore covering** returns it to its original covering. Verify substitutions and overlength cuts before ordering.
+
+### Price individual panels
+
+Open **Price calculator** after choosing your panels. Each roof or wall profile shows its coverage, gauge, finish and pan style. Matching panels on the same side of the order are combined. A product used on both roofs and walls gets two independent prices.
+
+1. Pick **Sq ft**, **Linear ft** or **Piece** on each row and enter its USD unit price. Quantities use full ordered blanks including edge strips and end allowances. Membrane and other reference areas have no metal charge.
+2. Optionally expand **Default panel prices**. A blank profile price follows the corresponding default and unit. Enter **0** to exclude a profile even when a default price is present. Review any unpriced items before sending the report.
+3. Choose **Save & download takeoff PDF** to list the priced profiles, quantities, unit prices and amounts on the estimate. The calculator rounds each priced line to cents before adding tax. Existing category-only quotes retain their previous rounding.
+4. Use **Save project** to keep your rates. Changing a panel specification selects its own rate or the default. Returning to the same specification restores its rate. Rates are visible in the report and saved project. The model embedded in the PDF excludes the quote.
 
 ### Move roof and wall panels
 

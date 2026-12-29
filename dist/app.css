@@ -512,6 +512,20 @@ body:has(#threeTip.trim-positioning) #toast,body:has(#threeTip.positioning) #toa
  #quoteDialog .quote-actions button{font-size:13px;padding:7px;flex:1}
 }
 @media(max-height:490px){#quoteDialog .quote-footer{position:static}}
+#priceDefaults{margin:12px 0;border:1px solid var(--dlg-line,#36536a);border-radius:10px}
+#priceDefaults summary{cursor:pointer;font-size:14px;font-weight:650;padding:12px;color:var(--dlg-text,#fff)}
+#priceDefaults .price-basis{margin:0 12px 8px}
+#priceDefaults .price-row:last-child{border-bottom:0}
+#priceSheet .price-group{margin:6px 0 2px;border-radius:6px}
+#priceSheet .price-profile>span:first-child{font-weight:650;line-height:1.35}
+#priceSheet .price-profile small{display:block;font-weight:450;font-size:12px;line-height:1.4;margin-top:3px;color:var(--dlg-muted,#b9d6e8)}
+#priceSheet .price-profile small+small{font-weight:600;color:var(--dlg-violet,#ffcc62)}
+#priceSheet .price-profile small[hidden]{display:none}
+#priceSheet .price-row :is(select,input){min-width:0;width:100%}
+@media(min-width:671px){
+ #priceSheet .price-row{grid-template-columns:minmax(0,2fr) minmax(104px,1fr) minmax(0,1.05fr) minmax(84px,.97fr) minmax(0,1.12fr);gap:10px}
+}
+
 
 /* The section editor replaces the takeoff only while picking. */
 @media screen {
