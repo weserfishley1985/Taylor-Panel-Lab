@@ -1,5 +1,11 @@
 # Release record
 
+## Woodcrafters takeoff with separate sample panel prices
+
+R3 • shared project data and report only. The original Woodcrafters viewer and PDF addresses stay the same. Page 4 of the 53-page report lists sample rates for the 18″ MS-200 roof, 16″ Board and Batten warehouse walls and 12″ SmoothWall office walls. The shared calculator and Export PDF use those same rates. The office membrane and canopies keep their original coverings. Labor, trim and tax are excluded from the sample.
+
+**Local verification passed.** The three amounts agree with the original drawing test. The prior embedded geometry, all 77 opening and infill records, and all 1,096 panel cuts remain unchanged. Compared the order and cut pages against the prior PDF. The original drawings remain private. Verified both desktop and 390 px touch views, download, full export, profile pricing tests and nine opening and takeoff suites. Check long runs and field dimensions before ordering. The maintainer can restore the previous viewer and report together from [7cb29d6](https://github.com/weserfishley1985/Taylor-Panel-Lab/commit/7cb29d6ccb59ca7422ef5ffe22ce3b940f516fb0).
+
 ## Price roof and wall profiles separately
 
 R3 • project format v17 • revision identified by this release commit. The price calculator accepts a separate unit and USD rate for each combination of roof or wall, product, coverage, gauge, finish and pan style. The takeoff estimate and print reports show the matching ordered quantities, rates and amounts.
