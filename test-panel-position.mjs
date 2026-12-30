@@ -48,7 +48,14 @@ state.wallPanels.offsetInches=4;
 const walls=wallPanelLayout(state);
 assert.equal(walls.count,32);
 close(walls.area,before.area);
-assert.deepEqual(roof(state),shifted);
+// planeData creates a fresh height closure on each call. Compare every data
+// field and evaluate the height function at all vertices of each plane.
+function measuredRoof(summary){
+ return {...summary,rows:summary.rows.map(({height,...row})=>({
+  ...row,heights:row.points.map(point=>height(point))
+ }))};
+}
+assert.deepEqual(measuredRoof(roof(state)),measuredRoof(shifted));
 for(const row of walls.rows){
  assert.deepEqual(boundary(row),[4,12]);
  close(widths(row),240);
@@ -80,6 +87,7 @@ assert.throws(()=>parseProject({...state,settings:{...state.settings,offsetInche
 assert.throws(()=>parseProject({...state,wallPanels:{...state.wallPanels,offsetInches:121}}),/shift/);
 state.settings.offsetInches=16;
 state.wallPanels.offsetInches=-16;
-assert.deepEqual(roof(state),original);
-assert.deepEqual(wallPanelLayout(state).rows,before.rows);
+assert.deepEqual(measuredRoof(roof(state)),measuredRoof(original));
+// A full-width shift preserves cuts while retaining the entered offset in row settings.
+assert.deepEqual(wallPanelLayout(state).rows,before.rows.map(row=>({...row,settings:{...row.settings,offsetInches:-16}})));
 console.log('Panel positioning passed for both slopes, wall openings, formed profiles, edge cuts, exports and project round trips.');

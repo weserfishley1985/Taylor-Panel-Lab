@@ -25,7 +25,7 @@ import {chimneyGroups} from './chimney-geometry.mjs';
 import {setupTrimPosition} from './trim-position.mjs';
 import {setupRoofTrimControls} from './roof-trim-controls.mjs';
 import {addRoofOverhang} from './roof-trim.mjs';
-import {cameraForViewer} from './facade-geometry.mjs';
+import {streetViewURL,cameraForViewer} from './facade-geometry.mjs';
 import {setupPhotoBuilder} from './photo-builder.mjs';
 import {setupPlanImport} from './plan-import-ui.mjs';
 import {lookupReviewedPlan} from './reviewed-plans.mjs';
@@ -167,7 +167,16 @@ function markRectangle(click){
  cancelOutline();
  showFootprint({points,inside:true},{id:'trace',label:'Traced rectangle'},click);
 }
-async function autoOutline(location){
+function canDraftAddress(project,hit,drawing){
+ return !!hit?.inside && !project.faces.length && !project.walls.length && !project.outlines.length && !project.building && !drawing.length;
+}
+function hasRoofEvidence(roof){
+ return ['lidar','imagery'].includes(roof?.basis)&&!roof.singleRidge;
+}
+function streetAddressMatch(candidate){
+ return ['PointAddress','Subaddress'].includes(candidate?.attributes?.Addr_type)&&candidate.score>=90;
+}
+async function autoOutline(location,byAddress=false){
  if(tool!=='auto'||view!=='map')return;
  const click={lat:location.lat,lng:location.wrap().lng};
  if(!rectangle)cancelOutline();
@@ -190,6 +199,14 @@ async function autoOutline(location){
    autoStatus(reason==='unavailable'?'Building maps are unavailable. Try again.':reason==='ambiguous'?'Two nearby buildings · click closer to the roof center':reason==='partial'?'No match · some sources unavailable':'No single mapped building at this point');
    footprintTip('Try the roof center, Trace rectangle or Draw plane.');
    return;
+  }
+  if(byAddress && $('#autoByAddress').checked && canDraftAddress(state,hit,draft)){
+   const info=describeFootprint(hit,source,click);
+   if(hasRoofEvidence(info.draft)){
+    const before=state;
+    await acceptRoofDraft(info);
+    if(state!==before||controller.signal.aborted)return;
+   }
   }
   showFootprint(hit,source,click);
  }catch(error){
@@ -266,7 +283,9 @@ async function acceptRoofDraft(info,place=null){
  selectedOutline=selectedEdge=pendingCamera=located=null;
  $('#address').value=state.address;
  settingsToUI();goStep(5);fit();updateEditor();
- void setView('three');
+ await setView('three');
+ if(state!==candidate)return;
+ compareRoof(candidate,info.draft.note);
  $('#saveStatus').textContent='Aerial estimate';
  $('.right').scrollTop=0;
  toast(info.estimate);
@@ -486,7 +505,7 @@ function render(){
 function updateMetrics(){refreshPrices();for(const [id,val]of Object.entries({flatArea:num(summary.flat,1),slopeArea:num(summary.surface,1),squares:num(summary.surface/100,2),count:state.faces.length,panelCount:summary.count,longest:feet(summary.longest),orderArea:num(summary.orderArea,1)+' sq ft',cutWaste:summary.orderArea?num(Math.max(0,(summary.orderArea-(summary.metalSurface??summary.surface))/summary.orderArea*100),1)+'%':'0%'}))$('#'+id).textContent=val;$('#lengthWarning').hidden=!summary.oversize;$('#lengthWarning').textContent=`${summary.oversize} panels exceed ${summary.rows.some(r=>r.settings.maxLength!==state.settings.maxLength)?'their plane’s':'your '+state.settings.maxLength+' ft'} maximum. They are flagged in the cut list. Increase the limit or have a fabricator design end laps.`;const edgeJoins=junctionReport(state.faces,state.origin),vertexJoins=vertexJunctionReport(state.faces,state.origin),joins=[...edgeJoins,...vertexJoins],bad=joins.filter(j=>j.status!=='aligned'),aligned=joins.length-bad.length,detail=bad.slice(0,3).map(j=>j.kind==='vertex'?`${j.faces.map(face=>face.name).join(' / ')} shared corner`:`${j.left.face.name} ↔ ${j.right.face.name} (${j.left.face.edges[j.left.index]||'edge'} / ${j.right.face.edges[j.right.index]||'edge'})`).map(esc).join('; ');$('#junctionStatus').innerHTML=state.faces.length<2?'<div class="junction neutral"><b>3D junctions</b><span>Add adjoining planes to validate shared edges.</span></div>':connectedRoofs(state.faces).length<2?'<div class="junction neutral"><b>Separate roof levels</b><span>Each canopy keeps its own height. Overlapping roof areas include the lower covers under the overhang.</span></div>':!joins.length?`<div class="junction warning"><b>No shared plane edges</b><span>Move adjoining corners or edges within ${num(state.settings.snapTolerance??6,1)} inches, then reconcile the junctions.</span></div>`:bad.length?`<div class="junction danger"><b>${bad.length} unresolved 3D junction${bad.length===1?'':'s'}</b><span>${aligned} aligned. Check: ${detail}. Pitch and dimensions were left unchanged where a bounded mathematical solution was unavailable.</span></div>`:`<div class="junction good"><b>${aligned} aligned 3D junction${aligned===1?'':'s'}</b><span>Shared edges and multi-plane corners agree within 1 inch in 3D.</span></div>`;const totals=getEdgeTotals();$('#edgeSummary').innerHTML=`<div class="edge-summary-title"><h2>Roof-edge totals</h2><small>linear feet</small></div>${REPORT_EDGE_TYPES.map(type=>`<div class="${totals[type]?'':'edge-total-zero'}"><span style="color:${colors[type]}">${type}</span><b>${feet(totals[type])}</b></div>`).join('')}`}
 function updateEditor(){const f=face();$('#faceEditor').hidden=!f;if(!f)return;$('#faceName').value=f.name;$('#faceType').value=f.type;$('#pitch').value=f.pitch;$('#bearing').value=f.bearing;$('#eaveHeight').value=f.eave;$('#bearingValue').textContent=`${num(f.bearing,2)}° ${['N','NE','E','SE','S','SW','W','NW'][Math.round(f.bearing/45)%8]}`}
  for(const [id,key,min,max]of [['pitch','pitch',0,24],['bearing','bearing',0,359],['eaveHeight','eave',0,200]])$('#'+id).onchange=e=>{const f=face(),n=Number(e.target.value);if(!f)return;if(e.target.value===''||!Number.isFinite(n)||n<min||n>max){updateEditor();return toast(`Enter a value from ${min} to ${max}.`)}checkpoint();f[key]=n;solveConnected();render();updateEditor()};$('#bearing').oninput=e=>$('#bearingValue').textContent=e.target.value+'°';$$('[data-bearing]').forEach(b=>b.onclick=()=>{if(!face())return;checkpoint();face().bearing=+b.dataset.bearing;solveConnected();render();updateEditor()});$('#faceName').onchange=e=>{if(!face())return;checkpoint();face().name=e.target.value.trim()||'Roof plane';render();updateEditor()};$('#faceType').onchange=e=>{if(!face())return;checkpoint();face().type=e.target.value;render()};$('#deletePlane').onclick=()=>{if(!face())return;checkpoint();state.faces=state.faces.filter(f=>f.id!==selected);selected=state.faces.at(-1)?.id||null;render();updateEditor();toast('Plane deleted. Use Undo to restore it.')};
-const titles=['Find your roof','Label and measure roof lines','Set each plane’s pitch','Review your measurements','Lay out metal panels'],instructions=['Click a roof with Auto-outline to preview a 3D draft or draw the planes yourself.','Click a roof line to highlight it, then assign its type or enter a field-measured length.','Select a plane, enter its pitch, and point the downslope arrow toward its eave.','Check plane dimensions and pitched-plane junction status before relying on the model.','Choose effective coverage and cut-length limits. The layout runs along each plane’s slope.'];
+const titles=['Find your roof','Label and measure roof lines','Set each plane’s pitch','Review your measurements','Lay out metal panels'],instructions=['Find a street address to draft the roof. Check uncertain outlines before building in 3D.','Click a roof line to highlight it, then assign its type or enter a field-measured length.','Select a plane, enter its pitch, and point the downslope arrow toward its eave.','Check plane dimensions and pitched-plane junction status before relying on the model.','Choose effective coverage and cut-length limits. The layout runs along each plane’s slope.'];
 function goStep(n){if(n!==5){sectionPanels.close(false);panelPosition?.close(false);trimPosition?.close(false);}step=n;state.ui.step=n;$$('#steps button').forEach(b=>b.classList.toggle('active',+b.dataset.step===n));$('#stepLabel').textContent='STEP 0'+n;$('#heading').textContent=titles[n-1];$('#instruction').textContent=instructions[n-1];$('#next').textContent=n===5?'Save project':`Next: ${['','label edges','set pitch','review','panels & 3D'][n]} →`;$('#stepContent').innerHTML=n===2?'<div class="edge-options">'+Object.entries(colors).map(([name,color])=>`<button data-edge="${name}" style="--edge:${color}" class="${name===edgeType?'active':''}">${name}</button>`).join('')+'</div><p class="source">First click selects and highlights a line. Then choose its type. Draw adjoining planes for ridges, hips, and valleys.</p>':n===4?'<div class="review"><b>Geometry check</b><br>Only roof planes count toward 3D and takeoff. Shared pitched edges must report aligned before relying on the model.</div>':'';$$('[data-edge]').forEach(b=>b.onclick=()=>{edgeType=b.dataset.edge;$$('[data-edge]').forEach(x=>x.classList.toggle('active',x===b));const edge=currentEdge();if(edge)applyEdge(edge.key,edgeType)});if(tool!=='draw')setTool('pan');render()}
 function navigateStep(n){
  goStep(n);
@@ -496,15 +515,87 @@ document.querySelectorAll('#steps button').forEach(b=>b.onclick=()=>navigateStep
 $('#next').onclick=()=>step===5?save():navigateStep(step+1);
 function fit(){const all=[...(state.outlines||[]),...state.faces,...(state.walls||[]).map(w=>({points:[w.a,w.b]}))];if(!all.length)return toast('Create an outline or draw a roof plane first.');map.fitBounds(L.latLngBounds(all.flatMap(f=>f.points.map(lat))),{padding:[75,80],maxZoom:22,animate:false});if(view==='three')render3D(true)}$('#fit').onclick=fit;
 $('#lock').onclick=()=>{locked=!locked;for(const name of ['dragging','scrollWheelZoom','touchZoom','doubleClickZoom','boxZoom','keyboard'])if(map[name])map[name][locked?'disable':'enable']();map.doubleClickZoom.disable();$('#lock').textContent=locked?'Unlock map':'Lock map';$('#lock').classList.toggle('active',locked);toast(locked?'Map fixed in place. Roof points remain editable.':'Map navigation enabled.')};
+const savedRoofs=new Map();
+const addressKey=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\boregon\b/g,'or').replace(/\bavenue\b/g,'ave').replace(/\bdrive\b/g,'dr').replace(/ usa$/,'');
+let librarySerial=0,comparison=null;
+function clearLibrary(){
+ librarySerial++; savedRoofs.clear(); $('#roofFiles').value=''; $('#roofFileStatus').textContent='No files selected.';
+ renderSuggestions([]);
+}
+$('#forgetRoofs').onclick=clearLibrary;
+$('#roofFiles').onchange=async e=>{
+ const files=Array.from(e.target.files);clearLibrary();const serial=librarySerial;
+ if(files.length>25){$('#roofFileStatus').textContent='Choose at most 25 files.';return}
+ for(const file of files){
+  try{
+   if(file.size>2000000)continue;
+   const raw=JSON.parse(await file.text());
+   if(serial!==librarySerial)return;
+   const project=parseProject(structuredClone(raw)),key=addressKey(project.address);
+   if(!key||!project.faces.length||!/^\d/.test(key))continue;
+   savedRoofs.set(key,{text:project.address,local:true,raw});
+  }catch{}
+ }
+ if(serial===librarySerial)$('#roofFileStatus').textContent=savedRoofs.size+' unique roofs ready. '+(files.length-savedRoofs.size)+' skipped or duplicate. Last match wins.';
+};
+function localMatches(query){
+ const key=addressKey(query);
+ return key.length>=3?[...savedRoofs].filter(([k])=>k.startsWith(key)).map(([,v])=>v):[];
+}
+function aimRoof(){
+ if(comparison?.project!==state||view!=='three')return;
+ const {mid}=comparison,bearing=Number($('#streetSide').value);
+ $('#compareStreet').href=streetViewURL({mid,bearing});
+ const camera=viewer?.getViewState?.();
+ if(camera)viewer.setViewState(cameraForViewer({theta:Math.PI-bearing*Math.PI/180,phi:1.54},camera));
+}
+$('#streetSide').onchange=aimRoof;
+$('#compareStreet').onclick=e=>{
+ if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||innerWidth<880)return;
+ e.preventDefault();
+ const width=Math.floor(screen.availWidth/2);
+ window.open(e.currentTarget.href,'_blank','noopener,noreferrer,popup,width='+width+',height='+Math.floor(screen.availHeight*.89)+',left='+width+',top=0');
+};
+$('#hideCompare').onclick=()=>{$('#roofCompare').hidden=true;comparison=null};
+function compareRoof(project,message){
+ if(state!==project||view!=='three'||!project.faces.length)return;
+ const center=L.latLngBounds(project.faces.flatMap(f=>f.points.map(lat))).getCenter();
+ comparison={project,mid:center};
+ $('#streetSide').value='180';
+ $('#compareMap').href=googleSatelliteURL(center,21);
+ $('#compareEarth').href='https://earth.google.com/web/search/'+center.lat+','+center.lng;
+ $('#roofOrigin').textContent=message+' Check the street side, roof steps and covers. Verify measurements on site.';
+ $('#roofCompare').hidden=false;
+ aimRoof();
+}
 let searchSerial=0,suggestTimer=null,suggestions=[];
 function setSearchOpen(open){$('#address').setAttribute('aria-expanded',String(open));$('#searchResults').classList.toggle('open',open)}
-function renderSuggestions(items){suggestions=items;$('#searchResults').innerHTML='';for(const [index,item]of items.entries()){const b=document.createElement('button');b.type='button';b.role='option';b.dataset.index=index;b.textContent=item.text||item.address;b.onclick=()=>locateAddress(item);$('#searchResults').append(b)}setSearchOpen(items.length>0)}
-async function requestSuggestions(query){const serial=++searchSerial;if(query.length<3){renderSuggestions([]);return}try{const center=map.getCenter(),url=new URL('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/suggest');url.search=new URLSearchParams({text:query,f:'json',maxSuggestions:'6',returnCollections:'false',location:`${center.lng},${center.lat}`});const r=await fetch(url,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const data=await r.json();if(serial!==searchSerial)return;renderSuggestions(data.suggestions||[])}catch{if(serial===searchSerial)renderSuggestions([])}}
-async function locateAddress(item){clearTimeout(suggestTimer);cancelOutline();const query=item.text||item.address||$('#address').value.trim(),serial=++searchSerial;$('#searchBtn').disabled=true;$('#searchResults').textContent='Locating address…';setSearchOpen(true);try{const url=new URL('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates'),params={SingleLine:query,f:'json',maxLocations:item.magicKey?'1':'5',outFields:'Match_addr',forStorage:'false'};if(item.magicKey)params.magicKey=item.magicKey;url.search=new URLSearchParams(params);const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Address service unavailable');const data=await r.json();if(serial!==searchSerial)return;if(data.error)throw Error(data.error.message);const candidates=data.candidates||[];if(!candidates.length&&!item.candidate)throw Error('No matching address found');if(!item.magicKey&&!item.candidate&&candidates.length>1){renderSuggestions(candidates.map(c=>({text:c.address,candidate:c})));return}const c=item.candidate||candidates[0];setView('map');const point={lat:c.location.y,lng:c.location.x};
+function renderSuggestions(items){suggestions=items;$('#searchResults').innerHTML='';for(const [index,item]of items.entries()){const b=document.createElement('button');b.type='button';b.role='option';b.dataset.index=index;b.textContent=(item.local?'Saved · ':'')+(item.text||item.address);b.onclick=()=>locateAddress(item);$('#searchResults').append(b)}setSearchOpen(items.length>0)}
+async function requestSuggestions(query){const serial=++searchSerial;const matches=localMatches(query);if(matches.length)return renderSuggestions(matches);if(query.length<3){renderSuggestions([]);return}try{const center=map.getCenter(),url=new URL('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/suggest');url.search=new URLSearchParams({text:query,f:'json',maxSuggestions:'6',returnCollections:'false',location:`${center.lng},${center.lat}`});const r=await fetch(url,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const data=await r.json();if(serial!==searchSerial)return;renderSuggestions(data.suggestions||[])}catch{if(serial===searchSerial)renderSuggestions([])}}
+async function locateAddress(item){clearTimeout(suggestTimer);cancelOutline();const query=item.text||item.address||$('#address').value.trim(),serial=++searchSerial;
+ $('#searchBtn').disabled=false;
+ const local=savedRoofs.get(addressKey(query));
+ if(local){
+  renderSuggestions([]);
+  const old=state;
+  try{
+   await restorePlannerProject({...local.raw,ui:{...local.raw.ui,view:'three'}},++fileRequest,()=>serial===searchSerial);
+   if(serial!==searchSerial)return;
+   if(state===old)$('#address').value=old.address;
+   else compareRoof(state,'Saved roof from this tab.');
+  }catch{toast('Could not open this saved roof. Check the file or clear the list.')}
+  return;
+ }
+ if(draft.length){toast('Finish or cancel your drawing before searching.');return}
+ $('#searchBtn').disabled=true;$('#searchResults').textContent='Locating address…';setSearchOpen(true);try{const url=new URL('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates'),params={SingleLine:query,f:'json',maxLocations:item.magicKey?'1':'5',outFields:'Match_addr,Addr_type',locationType:'rooftop',forStorage:'false'};if(item.magicKey)params.magicKey=item.magicKey;url.search=new URLSearchParams(params);const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Address service unavailable');const data=await r.json();if(serial!==searchSerial)return;if(draft.length){renderSuggestions([]);return toast('Finish your drawing first.')}if(data.error)throw Error(data.error.message);const candidates=data.candidates||[];if(!candidates.length&&!item.candidate)throw Error('No matching address found');if(!item.magicKey&&!item.candidate&&candidates.length>1){renderSuggestions(candidates.map(c=>({text:c.address,candidate:c})));return}const c=item.candidate||candidates[0];setView('map');const point={lat:c.location.y,lng:c.location.x};
  map.setView(point,19,{animate:false});
  located={point,base:state,address:c.address,before:located?.base===state?located.before:state.address};
- state.address=c.address;$('#mapStatus').textContent=c.address;$('#address').value=c.address;renderSuggestions([]);startOutline()}catch(err){$('#searchResults').textContent=`${err.message}. You can still pan and zoom to the roof.`;setSearchOpen(true)}finally{if(serial===searchSerial)$('#searchBtn').disabled=false}}
-$('#address').addEventListener('input',e=>{clearTimeout(suggestTimer);const query=e.target.value.trim();suggestTimer=setTimeout(()=>requestSuggestions(query),250)});$('#address').addEventListener('keydown',e=>{const options=$$('#searchResults button');if(e.key==='ArrowDown'&&options.length){e.preventDefault();options[0].focus()}if(e.key==='Escape')renderSuggestions([])});$('#searchResults').addEventListener('keydown',e=>{const options=$$('#searchResults button'),at=options.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();options[(at+1)%options.length]?.focus()}if(e.key==='ArrowUp'){e.preventDefault();(at<=0?$('#address'):options[at-1]).focus()}if(e.key==='Escape'){renderSuggestions([]);$('#address').focus()}});$('#searchForm').onsubmit=e=>{e.preventDefault();const query=$('#address').value.trim();if(query)locateAddress(suggestions.find(s=>s.text===query)||{text:query})};document.addEventListener('click',e=>{if(!$('#searchForm').contains(e.target)&&!$('#searchResults').contains(e.target))setSearchOpen(false)});
+ state.address=c.address;$('#mapStatus').textContent=c.address;$('#address').value=c.address;renderSuggestions([]);startOutline();
+ if($('#autoByAddress').checked&&streetAddressMatch(c)){
+  void autoOutline(L.latLng(point),true);
+ }
+ }catch(err){if(serial!==searchSerial)return;$('#searchResults').textContent=`${err.message}. You can still pan and zoom to the roof.`;setSearchOpen(true)}finally{if(serial===searchSerial)$('#searchBtn').disabled=false}}
+$('#address').addEventListener('input',e=>{searchSerial++;$('#searchBtn').disabled=false;renderSuggestions([]);if(outlineRequest||review)cancelOutline();clearTimeout(suggestTimer);const query=e.target.value.trim();suggestTimer=setTimeout(()=>requestSuggestions(query),250)});$('#address').addEventListener('keydown',e=>{const options=$$('#searchResults button');if(e.key==='ArrowDown'&&options.length){e.preventDefault();options[0].focus()}if(e.key==='Escape')renderSuggestions([])});$('#searchResults').addEventListener('keydown',e=>{const options=$$('#searchResults button'),at=options.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();options[(at+1)%options.length]?.focus()}if(e.key==='ArrowUp'){e.preventDefault();(at<=0?$('#address'):options[at-1]).focus()}if(e.key==='Escape'){renderSuggestions([]);$('#address').focus()}});$('#searchForm').onsubmit=e=>{e.preventDefault();const query=$('#address').value.trim();if(query)locateAddress(suggestions.find(s=>s.text===query)||{text:query})};document.addEventListener('click',e=>{if(!$('#searchForm').contains(e.target)&&!$('#searchResults').contains(e.target))setSearchOpen(false)});
 function settingsToUI(){
  const s=state.settings;
  $('#groupPanelLengths').checked=s.groupPanelLengths===true;
@@ -523,7 +614,7 @@ $('#groupPanelLengths').onchange = event => {
 };
 $('#showPanels').onchange=e=>{checkpoint();state.ui.showPanels=e.target.checked;render()};
 $('#snapTolerance').oninput=e=>$('#snapToleranceValue').textContent=`${num(+e.target.value,1)} in`;$('#snapTolerance').onchange=e=>{checkpoint();state.settings.snapTolerance=+e.target.value;if(state.settings.autoSnap!==false)solveConnected(true);render()};$('#autoSnap').onchange=e=>{checkpoint();state.settings.autoSnap=e.target.checked;clearSnapPreview();if(e.target.checked)solveConnected(true);render()};$('#gridSnap').onchange=e=>{checkpoint();state.settings.gridSnap=e.target.checked;clearSnapPreview();render();toast(e.target.checked?'Recommended 1 ft grid snapping enabled.':'Grid recommendations off; roof geometry snapping stays available.')};$('#snapJunctions').onclick=()=>{checkpoint();const result=solvePlaneJunctions(state.faces,state.origin,{fixedFaceId:selected,snapTolerance:(state.settings.snapTolerance??6)/12*FT});if(!result.changed)history.pop();render();updateEditor();toast([...result.report,...result.vertexReport].some(j=>j.status!=='aligned')?'Some named plane junctions exceed the safe correction limit and remain highlighted.':result.changed?'Connected roof junctions reconciled from their pitch equations.':'Shared junctions are already aligned.')};
-async function setView(mode){if(mode!=='three'){panelPosition?.close(false);trimPosition?.close(false);}if(mode!=='map'&&tool==='auto')setTool('pan');view=mode;state.ui.view=mode;$('.workspace').classList.toggle('three-mode',mode==='three');$('#map').hidden=mode==='three';$('#three').hidden=mode!=='three';$('#threeTip').hidden=mode!=='three';$('#lock').hidden=mode==='three';for(const [id,m]of [['mapView','map'],['planView','plan'],['threeView','three']])$('#'+id).classList.toggle('active',mode===m);sectionPanels.refresh();if(mode==='three'){if(map.hasLayer(tiles))map.removeLayer(tiles);await render3D(true)}else{setInspectMode(false);map.invalidateSize();if(mode==='plan'){if(map.hasLayer(tiles))map.removeLayer(tiles);$('#map').classList.add('plan-mode')}else{if(!map.hasLayer(tiles))tiles.addTo(map);$('#map').classList.remove('plan-mode')}render()}}
+async function setView(mode){$('#roofCompare').hidden=mode!=='three'||comparison?.project!==state;if(mode!=='three'){panelPosition?.close(false);trimPosition?.close(false);}if(mode!=='map'&&tool==='auto')setTool('pan');view=mode;state.ui.view=mode;$('.workspace').classList.toggle('three-mode',mode==='three');$('#map').hidden=mode==='three';$('#three').hidden=mode!=='three';$('#threeTip').hidden=mode!=='three';$('#lock').hidden=mode==='three';for(const [id,m]of [['mapView','map'],['planView','plan'],['threeView','three']])$('#'+id).classList.toggle('active',mode===m);sectionPanels.refresh();if(mode==='three'){if(map.hasLayer(tiles))map.removeLayer(tiles);await render3D(true)}else{setInspectMode(false);map.invalidateSize();if(mode==='plan'){if(map.hasLayer(tiles))map.removeLayer(tiles);$('#map').classList.add('plan-mode')}else{if(!map.hasLayer(tiles))tiles.addTo(map);$('#map').classList.remove('plan-mode')}render()}}
 $('#mapView').onclick=()=>setView('map');$('#planView').onclick=()=>setView('plan');$('#threeView').onclick=()=>setView('three');
 wallPanelControls = setupWallPanelControls({getState:()=>state,checkpoint,render,showDialog,onInvalid:toast,
  viewPanels:()=>{goStep(5);void setView('three')}

@@ -1140,7 +1140,7 @@ function setupLabWorkspace(){
   ['Build a model','cube',[
    ['Build from plans','PDF, DWG, RVT, DXF or ZIP','plans','Files','Select files','buildFromPdf'],
    ['Build by dimensions','Enter width, depth, wall height and pitch','dimensions','Manual','Set dimensions','buildHouse'],
-   ['Locate & trace','Find a building by address on the aerial map','aerial','Map','Find building','locate'],
+   ['Locate & trace','Enter an address to draft a roof or review its outline','aerial','Map','Find building','locate'],
    ['Build from photos','Use exterior photos to place doors and windows','photos','Files','Add photos','buildFromPhotos'],
    ['Draw roof planes','Trace the corners of each plane in plan view','draw','Manual','Start drawing','drawPlane']
   ]],
@@ -1252,11 +1252,28 @@ function setupLabWorkspace(){
 function ready(){if(document.getElementById("labNav"))return;const gate=document.getElementById("shareGate");if(gate&&!gate.hidden){const obs=new MutationObserver(()=>{if(gate.hidden){obs.disconnect();setupLabWorkspace()}});obs.observe(gate,{attributes:true,attributeFilter:["hidden"]})}else setupLabWorkspace()}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",ready,{once:true});else ready();
 })();
-</script></head><body data-start-scene="blank">
+</script><style>
+#addressDraft{font-size:13px;margin:10px 0;line-height:1.5}
+#addressDraft label{display:flex;align-items:center;gap:8px;color:inherit}
+#addressDraft input[type=checkbox]{width:17px;height:17px;accent-color:#ffc34d}
+#addressDraft summary{cursor:pointer;padding:7px 0}
+#addressDraft input[type=file]{width:100%;font-size:12px}
+#roofCompare{position:absolute;top:65px;left:50%;transform:translateX(-50%);z-index:800;background:#17191ef5;color:white;border:1px solid #ffffff36;border-radius:12px;padding:8px 10px;width:max-content;max-width:95%;box-sizing:border-box;font-size:12px;line-height:1.35}
+#roofOrigin{max-width:460px}
+.compareLinks{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-top:4px}
+#roofCompare a{color:#ffd37e;text-decoration:underline;padding:7px 0}
+#roofCompare :is(button,select){width:auto;min-height:32px;padding:4px 8px;font-size:12px}
+</style></head><body data-start-scene="blank">
 <header><div class="brand"><img class="tmp-logo" alt="Taylor Metal Products" width="124" height="52" src="../assets/tmp-logo.png"><img class="brand-mark" alt="" width="108" height="56" src="../assets/building.png"><div><strong>Taylor Panel Lab</strong><small>Plan your entire metal exterior in one place</small></div></div><div class="header-actions"><span id="saveStatus">Unsaved project</span><button id="blankPreview" type="button">Start blank project</button><button id="openCutSheets" type="button">Wall cut sheets</button><button id="quoteSetup">Project & quote</button><button id="save">Save project</button><button id="open" title="Choose a plan PDF, image or saved project">Open project or plans</button><button id="help">How to use</button></div></header>
 <nav id="steps" aria-label="Workflow"><button data-step="1" class="active"><b>1</b> Locate & trace</button><button data-step="2"><b>2</b> Label edges</button><button data-step="3"><b>3</b> Set pitch</button><button data-step="4"><b>4</b> Review</button><button data-step="5"><b>5</b> Panels & 3D</button></nav>
 <main><aside class="left"><p class="eyebrow" id="stepLabel">STEP 01</p><h1 id="heading">Find your roof</h1><p id="instruction" class="muted">Find the building and review its outline. Build an estimated 3D roof when available or draw each plane.</p>
-<form id="searchForm"><label for="address">Address or place</label><div class="search-row"><input id="address" type="search" placeholder="Start typing a street address" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="searchResults" aria-expanded="false" required><button class="primary" id="searchBtn" type="submit">Find</button></div></form><div id="searchResults" role="listbox" aria-label="Address suggestions" aria-live="polite"></div><div class="map-sources">
+<form id="searchForm"><label for="address">Address or place</label><div class="search-row"><input id="address" type="search" placeholder="Start typing a street address" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="searchResults" aria-expanded="false" required><button class="primary" id="searchBtn" type="submit">Find</button></div></form><div id="searchResults" role="listbox" aria-label="Address suggestions" aria-live="polite"></div><div id="addressDraft">
+<label><input id="autoByAddress" type="checkbox" checked> Build a 3D draft on address match</label>
+<details><summary>Use saved roofs</summary>
+<p>Select up to 25 project files (2 MB each). Saved matches take priority until refresh. Files stay local. Other searches use Esri.</p>
+<input type="file" id="roofFiles" multiple accept=".json"><button type="button" id="forgetRoofs">Clear list</button>
+<div id="roofFileStatus" role="status"></div></details>
+</div><div class="map-sources">
 <button type="button" id="tryGoogleMaps" aria-haspopup="dialog" hidden>Test Google Maps</button>
 <a id="googleSatellite" target="_blank" rel="noopener noreferrer" aria-label="Open this location in Google Maps satellite view in a new tab">Google Maps satellite ↗</a>
 <details><summary>Map sources</summary><p>Imagery and address search by Esri. The satellite link opens a separate tab. The optional Google Maps test runs inside the planner with your own demo key.</p>
@@ -1270,7 +1287,13 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 <section class="workspace" aria-label="Roof planning workspace"><div id="map" aria-label="Interactive aerial map"></div><div id="three" hidden aria-label="Interactive 3D roof and wall model"></div><div class="map-top"><span id="mapStatus" class="pill" role="status">Loading aerial imagery…</span><div class="segmented"><button id="mapView" class="active">Aerial</button><button id="planView">Plan</button><button id="threeView">3D</button></div></div><div id="outlineReview" hidden>
 <div aria-live="polite"><strong id="outlineArea"></strong><a id="outlineSource" target="_blank" rel="noreferrer"></a><p id="roofEstimate" hidden></p><p id="outlineAdvice"></p></div>
 <div class="outline-actions"><button id="toggleSections" type="button" aria-controls="outlineArea roofEstimate outlineAdvice map" hidden>Original</button><button id="tuneOutline" type="button">Fine-tune</button><button id="retryOutline" type="button">Try again</button><button id="useOutline" type="button">Use outline</button><button id="buildOutline3D" type="button" class="primary" aria-describedby="roofEstimate outlineAdvice" hidden>Build 3D</button></div></div>
-<div class="map-bottom"><div id="mapTip">Drag to pan · scroll to zoom · click Draw plane to trace</div><button id="rectangleGuide" type="button" hidden>Trace rectangle</button><button id="lock">Lock map</button></div><div id="threeTip" hidden><div id="threeActions" hidden><button id="trim3d" type="button">Building trim</button><button id="focus3d" type="button" aria-pressed="false">Inspect surface</button><button id="zoomIn3d" type="button" aria-label="Zoom in">+</button><button id="zoomOut3d" type="button" aria-label="Zoom out">−</button><button id="reset3d" type="button">Full model</button></div><span id="threeHint">Drag to orbit · scroll to zoom</span></div><div id="mapError" hidden></div></section>
+<div class="map-bottom"><div id="mapTip">Drag to pan · scroll to zoom · click Draw plane to trace</div><button id="rectangleGuide" type="button" hidden>Trace rectangle</button><button id="lock">Lock map</button></div><div id="threeTip" hidden><div id="threeActions" hidden><button id="trim3d" type="button">Building trim</button><button id="focus3d" type="button" aria-pressed="false">Inspect surface</button><button id="zoomIn3d" type="button" aria-label="Zoom in">+</button><button id="zoomOut3d" type="button" aria-label="Zoom out">−</button><button id="reset3d" type="button">Full model</button></div><span id="threeHint">Drag to orbit · scroll to zoom</span></div><div id="roofCompare" hidden>
+<div id="roofOrigin" role="status"></div>
+<div class="compareLinks"><select id="streetSide" aria-label="Street side of building"><option value="180">South</option><option value="270">West</option><option value="0">North</option><option value="90">East</option></select>
+<a id="compareStreet" target="_blank" rel="noopener noreferrer">Street View ↗</a>
+<a id="compareEarth" target="_blank" rel="noopener noreferrer">Earth ↗</a>
+<a id="compareMap" target="_blank" rel="noopener noreferrer">Satellite ↗</a>
+<button type="button" id="hideCompare" aria-label="Hide comparison links">×</button></div></div><div id="mapError" hidden></div></section>
 <aside class="right"><p class="eyebrow">LIVE TAKEOFF</p><h2>Roof measurements</h2><div class="metrics"><div><span>Plan area</span><strong id="flatArea">0</strong><small>sq ft</small></div><div><span>Sloped area</span><strong id="slopeArea">0</strong><small>sq ft</small></div><div><span>Roof squares</span><strong id="squares">0</strong><small>100 sq ft</small></div><div><span>Traced planes</span><strong id="count">0</strong><small>sections</small></div></div><div class="live-price"><button id="priceSetup" type="button"><svg width="17" height="19" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="1" width="14" height="18" rx="2"/><path d="M5 5h8M5 9h2m1 0h2m1 0h2M5 12h2m1 0h2m1 0h2M5 15h2m1 0h2m1 0h2"/></svg>Price calculator<span aria-hidden="true">›</span></button><div id="livePrices" hidden></div></div><section class="snap-controls"><label class="check"><input id="autoSnap" type="checkbox" checked> Keep connected planes snapped</label><label class="check"><input id="gridSnap" type="checkbox" checked> Recommend 1 ft grid points</label><label for="snapTolerance">Junction snap tolerance <output id="snapToleranceValue">6 in</output></label><input id="snapTolerance" type="range" min="0.5" max="24" step="0.5" value="6"><button id="snapJunctions" class="full">Reconcile pitched junctions</button><p class="source">Priority: shared roof point → roof edge/intersection → outline → grid. Hold Alt while placing or dragging to bypass snapping.</p></section><div id="edgeSummary"></div><section id="panelLengthSettings"><h2>Panel cut lengths</h2><label class="check"><input id="groupPanelLengths" type="checkbox" checked> Match lengths within 1 inch</label><p class="source">On each wall or roof plane, blanks within 1″ of one another can use the same order length, rounded up to a whole inch. Use each panel’s fitted dimensions for trimming.</p></section><section id="panelSettings"><h2>Roof panels</h2>
 <div class="catalog-panel panel-editor">
  <input type="search" aria-label="Find a roof profile" placeholder="Search profile or series">
