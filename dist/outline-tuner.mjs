@@ -1,7 +1,7 @@
 import {edgeEstimates} from './roof-alignment.mjs';
 import {FT,project,unproject} from './geometry.mjs';
 import {createAerialTiles} from './aerial-tiles.mjs';
-import {adjustOutline,outlineEdges} from './outline-adjust.mjs';
+import {adjustOutline,outlineEdges,projectionEdges} from './outline-adjust.mjs';
 
 const controls=`
 <div class="ot-title"><h2 id="otTitle">Fine-tune roof</h2><select id="otBase" aria-label="Compare aerial sources"><option value="base">Esri imagery</option></select><button id="otCancel" aria-label="Close without applying">✕</button></div>
@@ -13,8 +13,12 @@ const controls=`
  </div>
  <div class="ot-fields">
   <div class="ot-tabs"><button id="otAll">Outline</button><button id="otOne">Edge</button><button id="otRoof">Roof</button></div>
+  <div id="otDeleteBox" hidden>
+   <p>Highlighted section will be removed. The dashed line shows the new edge. Check the rebuilt roof before applying.</p>
+   <button id="otDelete" style="background:#842d25;color:white;width:100%">Delete section</button>
+  </div>
   <div id="otWhole">
-   <p>Drag the center to move the roof. Drag a corner to move its two edges, or select an edge for more options.</p>
+   <p>Click inside a projecting section to delete it and reconnect the roof. Drag the center to move the roof. Drag a corner to move its two edges, or select an edge for more options.</p>
    <label class="ot-check"><input id="otFree" type="checkbox"> Move one corner freely</label>
    <div class="ot-trio"><label>Step (in)<input type="number" id="otStep" min=".1" max="240" value="6" step="any"></label>
     <div class="ot-arrows"><button id="otWest" aria-label="Move west">←</button><button id="otNorth" aria-label="Move north">↑</button><button id="otSouth" aria-label="Move south">↓</button><button id="otEast" aria-label="Move east">→</button></div>
@@ -110,9 +114,10 @@ export function tuneRoof(info,describe,apply){
   return n;
  };
  const safe=fn=>()=>{warn('');try{fn();}catch(e){warn(e.message);}};
- function update(next,tuning=current.hit.tuning||{},newIndex=edge){
+ function update(next,tuning=current.hit.tuning||{},newIndex=edge,reconnect=false){
   const hit={...current.hit,points:next,originalPoints:before,sections:[],tuned:true,tuning};
   const candidate=describe(hit,info.source,info.click);
+  if(reconnect&&!candidate.draft)throw Error('Cannot rebuild the roof here. Try Automatic in the Roof tab.');
   if(candidate.error)throw Error(candidate.error);
   if(!candidate.draft&&(tuning.shape&&tuning.shape!=='auto'||tuning.pitch!=null||tuning.eave!=null)){
    throw Error('That roof setting does not fit this outline. Try another shape or restore Automatic.');
@@ -154,6 +159,17 @@ export function tuneRoof(info,describe,apply){
   if(el('Before').checked)line([...before,before[0]],'#ffffff',{dashArray:'4 5',weight:2.5});
   L.polygon(ps,{color:'#ffe074',fillOpacity:.08,interactive:false,weight:3}).addTo(layer);
   if(el('Lines').checked)for(const item of current.lines)line(item.points,item.color,{weight:3});
+  const caps=projectionEdges(ps);
+  const selected=mode==='One'&&caps.includes(edge);
+  el('DeleteBox').hidden=!selected;
+  if(mode!=='Roof')for(const i of caps){
+   const path=[-1,0,1,2].map(k=>ps[(i+k+ps.length)%ps.length]);
+   const active=selected&&edge===i;
+   L.polygon(path,{className:'ot-projection',color:'#ff674a',weight:active?3:0,
+    fillOpacity:active?.45:.05,bubblingMouseEvents:false}).addTo(layer)
+    .on('click',()=>{edge=i;tab('One');});
+   if(active)line([edges[(i+ps.length-2)%ps.length].a,edges[(i+2)%ps.length].b].map(p=>unproject(p,ps[0])),'#fff',{dashArray:'6 5'});
+  }
   edges.forEach(({mid},i)=>{
    const active=mode==='One'&&edge===i;
    const choose=()=>{edge=i;tab('One');};
@@ -232,6 +248,13 @@ export function tuneRoof(info,describe,apply){
  bind('Rotate',()=>change({type:'rotate',degrees:number('Angle',-180,180)}));
  bind('Scale',()=>change({type:'scale',feet:number('Length',.1,2000)}));
  bind('Split',()=>{change({type:'split'},edge+1);el('Free').checked=true;});
+ bind('Delete',()=>{
+  const next=adjustOutline(points(),{type:'deleteSection',edge});
+  const tuning={...current.hit.tuning};
+  if(current.draft?.pitch>0&&tuning.pitch==null)tuning.pitch=current.draft.pitch;
+  update(next,tuning,0,true);
+  tab('All');
+ });
  bind('Remove',()=>change({type:'remove'}));
  bind('Add',()=>{
   const start=number('Start',0,2000);

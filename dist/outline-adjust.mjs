@@ -35,6 +35,23 @@ function offsetRing(edges,amounts){
  return ps;
 }
 
+// The three exposed edges sit between two nearly collinear shoulders.
+// Only accept outward projections, never the main roof or an inside notch.
+export function projectionEdges(points){
+ if(points.length<8)return [];
+ const edges=outlineEdges(points),n=edges.length;
+ return edges.flatMap((cap,i)=>{
+  const at=k=>edges[(i+n+k)%n];
+  const left=at(-2),right=at(2),start=at(-1),end=at(1);
+  if([left,right].some(e=>dot(e.t,cap.t)<.98)||
+     dot(start.t,cap.n)<.96||dot(end.t,cap.n)>-.96)return [];
+  const base=diff(right.a,start.a);
+  if(dot(base,cap.t)<.1||Math.abs(dot(base,cap.n))>Math.max(.12,cap.length*.12))return [];
+  if(Math.abs(cross(left.t,diff(right.b,left.a)))>distance(left.a,right.b)*.08)return [];
+  return [i];
+ });
+}
+
 // Distances in user controls are in feet. Map points are geographic.
 export function adjustOutline(points,op){
  if(!Array.isArray(points)||points.length<3||points.length>300)throw Error('Check the roof corners.');
@@ -69,6 +86,13 @@ export function adjustOutline(points,op){
   }
   case 'remove':next=ps.filter((_,k)=>i!==k);break;
   case 'split':next=ps.slice();next.splice(i+1,0,along(side.a,side.t,side.length/2));break;
+  case 'deleteSection':{
+   if(!projectionEdges(points).includes(i))throw Error('Select the outer edge of a projecting section.');
+   const removed=new Set([-1,0,1,2].map(k=>(i+k+count)%count));
+   next=ps.filter((_,j)=>!removed.has(j));
+   if(area(next)>=area(ps))throw Error('Cannot reconnect this section safely.');
+   break;
+  }
   case 'section':{
    const {a,t,n,length}=side,depth=op.depth*FT;
    const start=op.start*FT,end=start+op.width*FT;

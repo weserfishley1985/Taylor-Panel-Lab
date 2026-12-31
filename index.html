@@ -11011,6 +11011,23 @@ function offsetRing(edges,amounts){
  return ps;
 }
 
+// The three exposed edges sit between two nearly collinear shoulders.
+// Only accept outward projections, never the main roof or an inside notch.
+function projectionEdges(points){
+ if(points.length<8)return [];
+ const edges=outlineEdges(points),n=edges.length;
+ return edges.flatMap((cap,i)=>{
+  const at=k=>edges[(i+n+k)%n];
+  const left=at(-2),right=at(2),start=at(-1),end=at(1);
+  if([left,right].some(e=>dot(e.t,cap.t)<.98)||
+     dot(start.t,cap.n)<.96||dot(end.t,cap.n)>-.96)return [];
+  const base=diff(right.a,start.a);
+  if(dot(base,cap.t)<.1||Math.abs(dot(base,cap.n))>Math.max(.12,cap.length*.12))return [];
+  if(Math.abs(cross(left.t,diff(right.b,left.a)))>distance(left.a,right.b)*.08)return [];
+  return [i];
+ });
+}
+
 // Distances in user controls are in feet. Map points are geographic.
 function adjustOutline(points,op){
  if(!Array.isArray(points)||points.length<3||points.length>300)throw Error('Check the roof corners.');
@@ -11045,6 +11062,13 @@ function adjustOutline(points,op){
   }
   case 'remove':next=ps.filter((_,k)=>i!==k);break;
   case 'split':next=ps.slice();next.splice(i+1,0,along(side.a,side.t,side.length/2));break;
+  case 'deleteSection':{
+   if(!projectionEdges(points).includes(i))throw Error('Select the outer edge of a projecting section.');
+   const removed=new Set([-1,0,1,2].map(k=>(i+k+count)%count));
+   next=ps.filter((_,j)=>!removed.has(j));
+   if(area(next)>=area(ps))throw Error('Cannot reconnect this section safely.');
+   break;
+  }
   case 'section':{
    const {a,t,n,length}=side,depth=op.depth*FT;
    const start=op.start*FT,end=start+op.width*FT;
@@ -11074,13 +11098,13 @@ function adjustOutline(points,op){
 }
 
 
-return {outlineEdges,adjustOutline};
+return {outlineEdges,projectionEdges,adjustOutline};
 };
 factories["outline-tuner"]=function(){
 const {edgeEstimates}=use("roof-alignment");
 const {FT,project,unproject}=use("geometry");
 const {createAerialTiles}=use("aerial-tiles");
-const {adjustOutline,outlineEdges}=use("outline-adjust");
+const {adjustOutline,outlineEdges,projectionEdges}=use("outline-adjust");
 
 const controls=`
 <div class="ot-title"><h2 id="otTitle">Fine-tune roof</h2><select id="otBase" aria-label="Compare aerial sources"><option value="base">Esri imagery</option></select><button id="otCancel" aria-label="Close without applying">✕</button></div>
@@ -11092,8 +11116,12 @@ const controls=`
  </div>
  <div class="ot-fields">
   <div class="ot-tabs"><button id="otAll">Outline</button><button id="otOne">Edge</button><button id="otRoof">Roof</button></div>
+  <div id="otDeleteBox" hidden>
+   <p>Highlighted section will be removed. The dashed line shows the new edge. Check the rebuilt roof before applying.</p>
+   <button id="otDelete" style="background:#842d25;color:white;width:100%">Delete section</button>
+  </div>
   <div id="otWhole">
-   <p>Drag the center to move the roof. Drag a corner to move its two edges, or select an edge for more options.</p>
+   <p>Click inside a projecting section to delete it and reconnect the roof. Drag the center to move the roof. Drag a corner to move its two edges, or select an edge for more options.</p>
    <label class="ot-check"><input id="otFree" type="checkbox"> Move one corner freely</label>
    <div class="ot-trio"><label>Step (in)<input type="number" id="otStep" min=".1" max="240" value="6" step="any"></label>
     <div class="ot-arrows"><button id="otWest" aria-label="Move west">←</button><button id="otNorth" aria-label="Move north">↑</button><button id="otSouth" aria-label="Move south">↓</button><button id="otEast" aria-label="Move east">→</button></div>
@@ -11189,9 +11217,10 @@ function tuneRoof(info,describe,apply){
   return n;
  };
  const safe=fn=>()=>{warn('');try{fn();}catch(e){warn(e.message);}};
- function update(next,tuning=current.hit.tuning||{},newIndex=edge){
+ function update(next,tuning=current.hit.tuning||{},newIndex=edge,reconnect=false){
   const hit={...current.hit,points:next,originalPoints:before,sections:[],tuned:true,tuning};
   const candidate=describe(hit,info.source,info.click);
+  if(reconnect&&!candidate.draft)throw Error('Cannot rebuild the roof here. Try Automatic in the Roof tab.');
   if(candidate.error)throw Error(candidate.error);
   if(!candidate.draft&&(tuning.shape&&tuning.shape!=='auto'||tuning.pitch!=null||tuning.eave!=null)){
    throw Error('That roof setting does not fit this outline. Try another shape or restore Automatic.');
@@ -11233,6 +11262,17 @@ function tuneRoof(info,describe,apply){
   if(el('Before').checked)line([...before,before[0]],'#ffffff',{dashArray:'4 5',weight:2.5});
   L.polygon(ps,{color:'#ffe074',fillOpacity:.08,interactive:false,weight:3}).addTo(layer);
   if(el('Lines').checked)for(const item of current.lines)line(item.points,item.color,{weight:3});
+  const caps=projectionEdges(ps);
+  const selected=mode==='One'&&caps.includes(edge);
+  el('DeleteBox').hidden=!selected;
+  if(mode!=='Roof')for(const i of caps){
+   const path=[-1,0,1,2].map(k=>ps[(i+k+ps.length)%ps.length]);
+   const active=selected&&edge===i;
+   L.polygon(path,{className:'ot-projection',color:'#ff674a',weight:active?3:0,
+    fillOpacity:active?.45:.05,bubblingMouseEvents:false}).addTo(layer)
+    .on('click',()=>{edge=i;tab('One');});
+   if(active)line([edges[(i+ps.length-2)%ps.length].a,edges[(i+2)%ps.length].b].map(p=>unproject(p,ps[0])),'#fff',{dashArray:'6 5'});
+  }
   edges.forEach(({mid},i)=>{
    const active=mode==='One'&&edge===i;
    const choose=()=>{edge=i;tab('One');};
@@ -11311,6 +11351,13 @@ function tuneRoof(info,describe,apply){
  bind('Rotate',()=>change({type:'rotate',degrees:number('Angle',-180,180)}));
  bind('Scale',()=>change({type:'scale',feet:number('Length',.1,2000)}));
  bind('Split',()=>{change({type:'split'},edge+1);el('Free').checked=true;});
+ bind('Delete',()=>{
+  const next=adjustOutline(points(),{type:'deleteSection',edge});
+  const tuning={...current.hit.tuning};
+  if(current.draft?.pitch>0&&tuning.pitch==null)tuning.pitch=current.draft.pitch;
+  update(next,tuning,0,true);
+  tab('All');
+ });
  bind('Remove',()=>change({type:'remove'}));
  bind('Add',()=>{
   const start=number('Start',0,2000);

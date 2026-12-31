@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {adjustOutline,outlineEdges} from './dist/outline-adjust.mjs';
+import {adjustOutline,outlineEdges,projectionEdges} from './dist/outline-adjust.mjs';
 import {inferAerialRoof} from './dist/aerial-roof.mjs';
 import {buildAerialModel} from './dist/aerial-model.mjs';
 import {createProjectState,parseProject,snapshotProject} from './dist/project.mjs';
@@ -149,3 +149,26 @@ for(const feet of [10,160]){
 }
 rejected(rectangle,{type:'corner',edge:1,to:rectangle[0],free:true},/simple|cross|touch|edge|corner/);
 console.log('PASS outline offsets, translation, scale, drags, rotation, projections, recesses, rejection, model generation and project round trip.');
+
+for(const base of [rectangle,reversed]){
+ const extended=adjustOutline(base,{type:'section',edge:0,start:14,width:6,depth:9});
+ for(let i=0;i<8;i++){
+  const ring=extended.slice(i).concat(extended.slice(0,i));
+  const caps=projectionEdges(ring);
+  assert.equal(caps.length,1);
+  const restored=adjusted(ring,{type:'deleteSection',edge:caps[0]});
+  assert.equal(restored.length,4);
+  near(sqFt(restored),960);
+  assert.ok(inferAerialRoof(restored));
+ }
+ assert.deepEqual(projectionEdges(adjustOutline(base,{type:'section',edge:0,start:14,width:6,depth:-9})),[]);
+ assert.throws(()=>adjustOutline(base,{type:'deleteSection',edge:0}));
+}
+const offsetRoof=[[0,0],[16,0],[16,-4],[26,-4],[26,-1],[58,-1],[58,-28],[34,-28.6],[34,-38],[28,-38],[28,-28.7],[0,-29.4]].map(geo);
+assert.deepEqual(projectionEdges(offsetRoof),[8]);
+const joined=adjusted(offsetRoof,{type:'deleteSection',edge:8});
+assert.equal(joined.length,8);
+const rebuilt=inferAerialRoof(joined,null,{shape:'hip',pitch:4.25});
+assert.ok(rebuilt);
+assert.ok(rebuilt.faces.every(f=>f.pitch===4.25));
+assert.equal(junctionReport(rebuilt.faces,rebuilt.origin).some(j=>j.status!=='aligned'),false);
