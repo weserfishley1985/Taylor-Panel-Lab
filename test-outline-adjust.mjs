@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {adjustOutline,outlineEdges,projectionEdges} from './dist/outline-adjust.mjs';
+import {adjustOutline,outlineEdges,projectionEdges,sectionDrag} from './dist/outline-adjust.mjs';
 import {inferAerialRoof} from './dist/aerial-roof.mjs';
 import {buildAerialModel} from './dist/aerial-model.mjs';
 import {createProjectState,parseProject,snapshotProject} from './dist/project.mjs';
@@ -172,3 +172,16 @@ const rebuilt=inferAerialRoof(joined,null,{shape:'hip',pitch:4.25});
 assert.ok(rebuilt);
 assert.ok(rebuilt.faces.every(f=>f.pitch===4.25));
 assert.equal(junctionReport(rebuilt.faces,rebuilt.origin).some(j=>j.status!=='aligned'),false);
+
+for(const ring of [rectangle,reversed]){
+ for(let i=0;i<4;i++){
+  const {mid,n,t,length}=outlineEdges(ring)[i];
+  const to=unproject({x:(6*n.x+2*t.x)*FT,y:(6*n.y+2*t.y)*FT},mid);
+  const {op}=sectionDrag(ring,i,mid,to);
+  near(op.depth,6,.001);
+  const added=adjusted(ring,op);
+  near(sqFt(added),960+6*length/FT/3,.02);
+  assert.ok(inferAerialRoof(added));
+  near(sqFt(adjusted(added,{type:'deleteSection',edge:i+2})),960);
+ }
+}

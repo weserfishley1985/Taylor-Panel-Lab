@@ -295,6 +295,8 @@
 #otMap .ot-end span{width:26px;height:26px}
 #otMap .ot-shift span,#otMap .ot-slide span{width:32px;height:32px;color:#062334;background:#6deaff;font-size:20px;border-radius:9px}
 #otMap .ot-shift span{font-size:24px}
+#otMap .ot-pull span{background:#5affbe;font-size:25px}
+#otPart button[aria-pressed=true]{background:#134e59;color:white;border-color:#5affbe}
 #otMap .ot-handle:active{cursor:grabbing}
 .ot-legend{font-size:12px;justify-content:center;flex-wrap:wrap;gap:5px 11px}
 .ot-legend span:nth-child(1){color:#ffe074}

@@ -52,6 +52,20 @@ export function projectionEdges(points){
  });
 }
 
+// Anchor the new section at the pick. Ignore sideways drag drift.
+export function sectionDrag(points,edge,pick,to){
+ const side=outlineEdges(points)[edge],origin=points[0];
+ if(!side||side.length<FT)throw Error('Choose an edge at least one foot long.');
+ const {a,t,n,length,mid}=side;
+ const width=length/3;
+ const center=Math.max(width,Math.min(length-width,dot(diff(project(pick||mid,origin),a),t)));
+ const anchor=unproject(along(a,t,center),origin);
+ const depth=to?dot(diff(project(to,origin),a),n):0;
+ const corners=[-1,1].map(sign=>along(a,t,center+sign*width/2));
+ const path=[corners[0],...corners.map(p=>along(p,n,depth)),corners[1]].map(p=>unproject(p,origin));
+ return {anchor,path,op:{type:'section',edge,start:(center-width/2)/FT,width:width/FT,depth:depth/FT}};
+}
+
 // Distances in user controls are in feet. Map points are geographic.
 export function adjustOutline(points,op){
  if(!Array.isArray(points)||points.length<3||points.length>300)throw Error('Check the roof corners.');

@@ -1,7 +1,7 @@
 import {edgeEstimates} from './roof-alignment.mjs';
 import {FT,project,unproject} from './geometry.mjs';
 import {createAerialTiles} from './aerial-tiles.mjs';
-import {adjustOutline,outlineEdges,projectionEdges} from './outline-adjust.mjs';
+import {adjustOutline,outlineEdges,projectionEdges,sectionDrag} from './outline-adjust.mjs';
 
 const controls=`
 <div class="ot-title"><h2 id="otTitle">Fine-tune roof</h2><select id="otBase" aria-label="Compare aerial sources"><option value="base">Esri imagery</option></select><button id="otCancel" aria-label="Close without applying">✕</button></div>
@@ -30,7 +30,8 @@ const controls=`
   <div id="otPart" hidden>
    <label>Selected edge<select id="otEdge"></select></label>
    <div id="otHint" hidden></div>
-   <p>Drag the blue handle or move this edge in inches. The numbers show the start and end corners.</p>
+   <div class="ot-pair"><button id="otPull">Drag section</button><button id="otSlide">Move edge</button></div>
+   <p id="otHelp"></p>
    <div class="ot-trio"><label>Step (in)<input type="number" id="otBy" value="6" step="any"></label><button id="otIn">In</button><button id="otOut">Out</button></div>
    <div class="ot-pair"><label>Measured (ft)<input id="otLength" type="number" step="any"></label><button id="otScale">Scale whole roof</button></div>
    <details id="otBump"><summary>Add projection or recess</summary>
@@ -99,7 +100,7 @@ export function tuneRoof(info,describe,apply){
  createAerialTiles(L,{maxNativeZoom:21,maxZoom:23,crossOrigin:true,attribution:'Imagery © Esri, Vantor, Earthstar Geographics, GIS User Community'}).addTo(map);
  surveyLayers(map,info.hit.evidence,el('Base'),info.draft?.wallHeight);
  const layer=L.layerGroup().addTo(map),stack=[];
- let mode='All',edge=0,current=info;
+ let mode='All',edge=0,current=info,pick=null,pull=true;
  const before=info.hit.originalPoints||info.hit.points;
  const points=()=>current.hit.points;
  const fit=()=>map.fitBounds(L.latLngBounds(points()),{padding:[38,38],maxZoom:22,animate:false});
@@ -124,7 +125,7 @@ export function tuneRoof(info,describe,apply){
   }
   stack.push({current,edge});
   if(stack.length>50)stack.shift();
-  current=candidate;edge=Math.min(next.length-1,newIndex);render();
+  pick=null;current=candidate;edge=Math.min(next.length-1,newIndex);render();
   if(!map.getBounds().pad(-.06).contains(L.latLngBounds(next)))fit();
  }
  function change(op,newIndex=edge){update(adjustOutline(points(),{edge,...op}),current.hit.tuning,newIndex);}
@@ -152,6 +153,30 @@ export function tuneRoof(info,describe,apply){
    catch(e){warn(e.message);render();}
   });
  }
+ function sectionHandle(ps,i){
+  const plan=to=>sectionDrag(ps,i,pick,to);
+  const {anchor,path}=plan();
+  const preview=L.polygon(path,{color:'#5affbe',weight:4,fillOpacity:.24,interactive:false}).addTo(layer);
+  const handle=L.marker(anchor,{title:'Drag outward to add a section',draggable:true,autoPan:false,
+   icon:L.divIcon({className:'ot-handle ot-slide ot-pull',html:'<span>+</span>',iconSize:[32,32]})}).addTo(layer);
+  handle.on('drag',()=>{
+   const {path,op}=plan(handle.getLatLng());
+   preview.setLatLngs(path).setStyle({color:op.depth>=1/3?'#5affbe':'#ff805f'});
+   el('Help').textContent=op.width.toFixed(2)+' ft wide · '+op.depth.toFixed(2)+' ft deep';
+  });
+  handle.on('dragend',()=>{
+   warn('');
+   try{
+    const {op}=plan(handle.getLatLng());
+    if(op.depth<1/3)throw Error('Pull outward at least 4 inches to add a section.');
+    const next=adjustOutline(ps,op);
+    const tuning={...current.hit.tuning};
+    if(tuning.pitch==null&&current.draft?.pitch>0)tuning.pitch=current.draft.pitch;
+    pick=null;pull=false;
+    update(next,tuning,i+2,true);
+   }catch(e){pull=true;render();warn(e.message);}
+  });
+ }
  function draw(){
   layer.clearLayers();
   const ps=points(),edges=outlineEdges(ps);
@@ -167,23 +192,30 @@ export function tuneRoof(info,describe,apply){
    const active=selected&&edge===i;
    L.polygon(path,{className:'ot-projection',color:'#ff674a',weight:active?3:0,
     fillOpacity:active?.45:.05,bubblingMouseEvents:false}).addTo(layer)
-    .on('click',()=>{edge=i;tab('One');});
+    .on('click',()=>{edge=i;pick=null;pull=false;tab('One');});
    if(active)line([edges[(i+ps.length-2)%ps.length].a,edges[(i+2)%ps.length].b].map(p=>unproject(p,ps[0])),'#fff',{dashArray:'6 5'});
   }
   edges.forEach(({mid},i)=>{
    const active=mode==='One'&&edge===i;
-   const choose=()=>{edge=i;tab('One');};
+   const choose=e=>{edge=i;pick=e?.latlng||null;pull=!caps.includes(i);tab('One');};
    const pair=[ps[i],ps[(i+1)%ps.length]];
    line(pair,active?'#46ebff':'#ffe074',{interactive:true,weight:16,opacity:.01,bubblingMouseEvents:false}).on('click',choose);
    if(active){
     line(pair,'#46ebff',{weight:5});
-    marker(mid,'Drag edge '+(i+1),'ot-slide','◆',to=>({type:'edge',edge:i,to}),choose);
+    const canPull=edges[i].length>=FT&&ps.length<=296;
+    el('Pull').disabled=!canPull;
+    const adding=pull&&canPull;
+    el('Pull').setAttribute('aria-pressed',String(adding));
+    el('Slide').setAttribute('aria-pressed',String(!adding));
+    el('Help').textContent=adding?'Drag + outward to add a section one third of the edge wide. Use Add projection or recess for exact dimensions.':'Drag the diamond to move the full edge. Select Drag section to add a bump-out.';
+    if(adding)sectionHandle(ps,i);
+    else marker(mid,'Drag edge '+(i+1),'ot-slide','◆',to=>({type:'edge',edge:i,to}),choose);
    }
   });
   ps.forEach((p,i)=>{
    if(mode==='Roof'||(ps.length>60&&mode==='All'))return;
    if(mode==='One'&&i!==edge&&i!==(edge+1)%ps.length)return;
-   const choose=()=>{edge=i;tab('One');};
+   const choose=()=>{edge=i;pick=null;pull=false;tab('One');};
    marker(p,'Corner '+(i+1),mode==='One'?'ot-end':'ot-dot',mode==='One'?String(i+1):'',
     to=>({type:'corner',edge:i,to,free:el('Free').checked}),choose);
   });
@@ -228,6 +260,7 @@ export function tuneRoof(info,describe,apply){
   syncRoof();draw();
  }
  function tab(next){
+  if(next!=='One'){pick=null;pull=true;}
   mode=next;
   for(const [id,box] of [['All','Whole'],['One','Part'],['Roof','Form']]){
    el(id).setAttribute('aria-pressed',String(mode===id));el(box).hidden=mode!==id;
@@ -235,7 +268,9 @@ export function tuneRoof(info,describe,apply){
   dialog.querySelector('.ot-fields').scrollTop=0;warn('');render();
  }
  for(const key of ['All','One','Roof'])el(key).onclick=()=>tab(key);
- el('Edge').onchange=()=>{edge=Number(el('Edge').value);render();};
+ el('Pull').onclick=()=>{pull=true;render();};
+ el('Slide').onclick=()=>{pull=false;render();};
+ el('Edge').onchange=()=>{pick=null;pull=true;edge=Number(el('Edge').value);render();};
  el('Lines').onchange=el('Before').onchange=draw;
  const bind=(key,fn)=>{el(key).onclick=safe(fn);};
  for(const [key,x,y] of [['North',0,1],['South',0,-1],['West',-1,0],['East',1,0]]){
@@ -269,7 +304,7 @@ export function tuneRoof(info,describe,apply){
   };
  }
  bind('Auto',()=>update(points(),{}));
- bind('Undo',()=>{const entry=stack.pop();if(entry){current=entry.current;edge=entry.edge;render();}});
+ bind('Undo',()=>{const entry=stack.pop();if(entry){current=entry.current;edge=entry.edge;pick=null;pull=true;render();}});
  bind('Reset',()=>{if(current!==info)stack.push({current,edge});current=info;edge=0;render();fit();});
  bind('Apply',()=>{
   if(current!==info)apply(current);
