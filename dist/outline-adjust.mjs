@@ -100,6 +100,23 @@ export function adjustOutline(points,op){
   }
   case 'remove':next=ps.filter((_,k)=>i!==k);break;
   case 'split':next=ps.slice();next.splice(i+1,0,along(side.a,side.t,side.length/2));break;
+  case 'slideSection':{
+   if(!projectionEdges(points).includes(i))throw Error('Select a projecting section.');
+   const at=k=>edges[(i+count+k)%count];
+   const left=at(-2),right=at(2);
+   const axis=diff(right.b,left.a),span=distance(left.a,right.b);
+   const t={x:axis.x/span,y:axis.y/span};
+   const delta=dot(diff(project(op.to,origin),project(op.from,origin)),t);
+   if(dot(diff(at(-1).a,left.a),t)+delta<.1||dot(diff(right.b,right.a),t)-delta<.1)
+    throw Error('Keep the section between the two corners.');
+   next=ps.slice();
+   for(const k of [-1,0,1,2]){
+    const j=(i+count+k)%count;
+    next[j]=along(ps[j],t,delta);
+   }
+   if(!projectionEdges(next.map(p=>unproject(p,origin))).includes(i))throw Error('Try a shorter slide.');
+   break;
+  }
   case 'resizeSection':{
    if(!projectionEdges(points).includes(i)||![1,-1].includes(op.end))throw Error('Select a projecting section.');
    const j=(i+op.end+count)%count,wall=edges[j];

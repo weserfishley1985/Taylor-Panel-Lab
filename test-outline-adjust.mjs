@@ -189,6 +189,21 @@ for(const ring of [rectangle,reversed]){
 for(const base of [rectangle,reversed]){
  for(let i=0;i<4;i++){
   const ps=adjusted(base,{type:'section',edge:i,start:6,width:10,depth:6}),cap=i+2;
+  const {mid,t,n}=outlineEdges(ps)[cap];
+  const slide=d=>adjustOutline(ps,{type:'slideSection',edge:cap,from:mid,
+   to:unproject({x:(d*t.x+n.x)*FT,y:(d*t.y+n.y)*FT},mid)});
+  for(const d of [-3,3]){
+   const moved=slide(d),e=outlineEdges(moved);
+   near(e[cap-2].length/FT,6+d,.001);
+   near(e[cap].length/FT,10,.001);
+   near(e[cap-1].length/FT,6,.001);
+   near(e[cap+1].length/FT,6,.001);
+   near(sqFt(moved),1020,.01);
+   const model=inferAerialRoof(moved,null,{pitch:4});
+   assert.ok(junctionReport(model.faces,model.origin).every(j=>j.status==='aligned'));
+  }
+  assert.throws(()=>slide(-7));
+  assert.throws(()=>slide(40));
   for(const end of [-1,1]){
    const side=outlineEdges(ps)[cap+end];
    const move=feet=>adjustOutline(ps,{type:'resizeSection',edge:cap,end,to:unproject({
