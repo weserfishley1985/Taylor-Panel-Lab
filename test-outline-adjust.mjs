@@ -185,3 +185,26 @@ for(const ring of [rectangle,reversed]){
   near(sqFt(adjusted(added,{type:'deleteSection',edge:i+2})),960);
  }
 }
+
+for(const base of [rectangle,reversed]){
+ for(let i=0;i<4;i++){
+  const ps=adjusted(base,{type:'section',edge:i,start:6,width:10,depth:6}),cap=i+2;
+  for(const end of [-1,1]){
+   const side=outlineEdges(ps)[cap+end];
+   const move=feet=>adjustOutline(ps,{type:'resizeSection',edge:cap,end,to:unproject({
+    x:(feet*side.n.x+side.t.x)*FT,y:(feet*side.n.y+side.t.y)*FT},side.mid)});
+   for(const feet of [-3,3]){
+    const next=move(feet),edges=outlineEdges(next);
+    near(edges[cap].length/FT,10+feet,.001);
+    near(edges[cap+end].length/FT,6,.001);
+    near(distance(project(edges[cap-end].mid,origin),project(outlineEdges(ps)[cap-end].mid,origin)),0);
+    near(sqFt(next),960+(10+feet)*6,.01);
+    const model=inferAerialRoof(next,null,{pitch:4});
+    assert.ok(model);
+    assert.ok(junctionReport(model.faces,model.origin).every(j=>j.status==='aligned'));
+   }
+   assert.throws(()=>move(-11));
+   assert.throws(()=>move(40));
+  }
+ }
+}

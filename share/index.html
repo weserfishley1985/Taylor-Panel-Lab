@@ -11246,6 +11246,14 @@ function adjustOutline(points,op){
   }
   case 'remove':next=ps.filter((_,k)=>i!==k);break;
   case 'split':next=ps.slice();next.splice(i+1,0,along(side.a,side.t,side.length/2));break;
+  case 'resizeSection':{
+   if(!projectionEdges(points).includes(i)||![1,-1].includes(op.end))throw Error('Select a projecting section.');
+   const j=(i+op.end+count)%count,wall=edges[j];
+   offsets[j]=dot(diff(project(op.to,origin),wall.a),wall.n);
+   next=offsetRing(edges,offsets);
+   if(distance(next[i],next[(i+1)%count])<FT/3-1e-8)throw Error('Keep the section at least 4 inches wide.');
+   break;
+  }
   case 'deleteSection':{
    if(!projectionEdges(points).includes(i))throw Error('Select the outer edge of a projecting section.');
    const removed=new Set([-1,0,1,2].map(k=>(i+k+count)%count));
@@ -11301,7 +11309,7 @@ const controls=`
  <div class="ot-fields">
   <div class="ot-tabs"><button id="otAll">Outline</button><button id="otOne">Edge</button><button id="otRoof">Roof</button></div>
   <div id="otDeleteBox" hidden>
-   <p>Highlighted section will be removed. The dashed line shows the new edge. Check the rebuilt roof before applying.</p>
+   <p>Drag either green arrow to resize. The blue diamond adjusts depth. Delete section reconnects along the dashed line.</p>
    <button id="otDelete" style="background:#842d25;color:white;width:100%">Delete section</button>
   </div>
   <div id="otWhole">
@@ -11440,6 +11448,35 @@ function tuneRoof(info,describe,apply){
    catch(e){warn(e.message);render();}
   });
  }
+ function widthHandles(ps,edges,i){
+  const n=ps.length,cap=edges[i];
+  const angle=Math.atan2(-cap.t.y,cap.t.x)*180/Math.PI;
+  const path=ring=>[-1,0,1,2].map(k=>ring[(i+k+n)%n]);
+  const preview=L.polygon([],{interactive:false,color:'#5affbe',fillOpacity:.23,weight:3}).addTo(layer);
+  const label=width=>{el('Help').textContent='Section width '+(width/FT).toFixed(2)+' ft · Release to reconnect the roof.';};
+  label(cap.length);
+  for(const end of [-1,1]){
+   const side=edges[(i+n+end)%n];
+   const handle=L.marker(side.mid,{title:'Resize section side '+(end<0?1:2),draggable:true,autoPan:false,zIndexOffset:500,
+    icon:L.divIcon({className:'ot-handle ot-slide ot-pull ot-resize',html:'<span style="transform:rotate('+angle+'deg)">↔</span>',iconSize:[32,32]})}).addTo(layer);
+   const resized=()=>adjustOutline(ps,{type:'resizeSection',edge:i,end,to:handle.getLatLng()});
+   handle.on('drag',()=>{
+    try{
+     const next=resized();
+     label(outlineEdges(next)[i].length);
+     preview.setLatLngs(path(next));
+    }catch(e){preview.setLatLngs([]);el('Help').textContent=e.message;}
+   });
+   handle.on('dragend',()=>{
+    warn('');
+    try{
+     const tuning={...current.hit.tuning};
+     if(tuning.pitch==null&&current.draft?.pitch>0)tuning.pitch=current.draft.pitch;
+     update(resized(),tuning,i,true);
+    }catch(e){render();warn(e.message);}
+   });
+  }
+ }
  function sectionHandle(ps,i){
   const plan=to=>sectionDrag(ps,i,pick,to);
   const {anchor,path}=plan();
@@ -11499,6 +11536,7 @@ function tuneRoof(info,describe,apply){
     else marker(mid,'Drag edge '+(i+1),'ot-slide','◆',to=>({type:'edge',edge:i,to}),choose);
    }
   });
+  if(selected&&!pull)widthHandles(ps,edges,edge);
   ps.forEach((p,i)=>{
    if(mode==='Roof'||(ps.length>60&&mode==='All'))return;
    if(mode==='One'&&i!==edge&&i!==(edge+1)%ps.length)return;
@@ -11591,7 +11629,7 @@ function tuneRoof(info,describe,apply){
   };
  }
  bind('Auto',()=>update(points(),{}));
- bind('Undo',()=>{const entry=stack.pop();if(entry){current=entry.current;edge=entry.edge;pick=null;pull=true;render();}});
+ bind('Undo',()=>{const entry=stack.pop();if(entry){current=entry.current;edge=entry.edge;pick=null;pull=!projectionEdges(points()).includes(edge);render();}});
  bind('Reset',()=>{if(current!==info)stack.push({current,edge});current=info;edge=0;render();fit();});
  bind('Apply',()=>{
   if(current!==info)apply(current);

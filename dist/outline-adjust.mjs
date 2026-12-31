@@ -100,6 +100,14 @@ export function adjustOutline(points,op){
   }
   case 'remove':next=ps.filter((_,k)=>i!==k);break;
   case 'split':next=ps.slice();next.splice(i+1,0,along(side.a,side.t,side.length/2));break;
+  case 'resizeSection':{
+   if(!projectionEdges(points).includes(i)||![1,-1].includes(op.end))throw Error('Select a projecting section.');
+   const j=(i+op.end+count)%count,wall=edges[j];
+   offsets[j]=dot(diff(project(op.to,origin),wall.a),wall.n);
+   next=offsetRing(edges,offsets);
+   if(distance(next[i],next[(i+1)%count])<FT/3-1e-8)throw Error('Keep the section at least 4 inches wide.');
+   break;
+  }
   case 'deleteSection':{
    if(!projectionEdges(points).includes(i))throw Error('Select the outer edge of a projecting section.');
    const removed=new Set([-1,0,1,2].map(k=>(i+k+count)%count));
