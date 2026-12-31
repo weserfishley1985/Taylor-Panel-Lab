@@ -49,3 +49,13 @@ const twin=surveyDraft(twinHit);
 assert.equal(twin?.faces.length,6);
 assert.equal(Math.max(...twin.footprint.map(p=>Math.abs(p.lat))),Math.abs(twinHit.points[0].lat));
 console.log('PASS stepped and flat wings, preserved twin envelope');
+assert.match(twin.note,/Pitch assumed/);
+for(const pitch of [3,5,7]){
+ const g=fixtureHit([[-34,-17],[34,-17],[34,17],[-34,17]],
+  (x,y)=>Math.abs(x-12)<2&&Math.abs(y)<13?40:y>=-17&&y<=15?12+(17-Math.abs(y-.5))*pitch/12:
+  y>15&&y<21&&Math.abs(x)>8&&Math.abs(x)<26?14:0,()=>100);
+ const model=surveyDraft(g);
+ assert.equal(model?.pitch,pitch);
+ assert.match(model.note,/Lidar average/);
+ assert.equal(surveyDraft(g,{pitch:6}).pitch,6);
+}

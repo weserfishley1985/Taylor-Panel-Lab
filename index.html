@@ -24012,6 +24012,29 @@ function runs(start,end,ok){
  }
  return out;
 }
+// Fit a common pitch from opposing slopes. Sample several sections
+// inside the eaves so vegetation, gutters and a single noisy peak have
+// limited influence. Reject sparse support and inconsistent transects.
+function pairedRise(f){
+ const {l,r,t,b,z}=f,mid=(t+b)/2,run=(b-t)/2;
+ const estimates=[];
+ for(const x of range(l+(r-l)*.2,r-(r-l)*.2,2)){
+  const rows=range(Math.ceil(mid-run*.25),Math.floor(mid+run*.25));
+  const peak=Math.max(...rows.map(y=>z(x,y)));
+  if(!between(peak,8,24))continue;
+  const y=mean(rows.filter(v=>z(x,v)>=peak-.15));
+  const pairs=[];
+  for(const d of range(Math.ceil(run*.4),Math.floor(run*.7))){
+   const left=12*(peak-z(x,y-d))/d,right=12*(peak-z(x,y+d))/d;
+   if(between(left,.5,14)&&between(right,.5,14))pairs.push((left+right)/2);
+  }
+  if(pairs.length>=3)estimates.push(median(pairs));
+ }
+ const rise=median(estimates);
+ if(!between(rise,2,12)||estimates.length<Math.max(5,(r-l)*.15))return null;
+ if(estimates.filter(n=>Math.abs(n-rise)<=.75).length<estimates.length*.7)return null;
+ return round(rise);
+}
 function twin(f,photo){
  const {l,r,t:rear,b,z,pts}=f,width=r-l,depth=b-rear;
  if(pts.length!==4||width<1.4*depth||width>3*depth)return;
@@ -24021,7 +24044,9 @@ function twin(f,photo){
  if(!between(ridge,8,23))return;
  const supportRear=range(rear,rear+7).find(y=>median(center.map(x=>z(x,y)))>=ridge*.65);
  if(!Number.isFinite(supportRear))return;
- let front=range(0,6).map(n=>b-n).find(y=>median(center.map(x=>z(x,y)))>=ridge*.75);
+ const measured=pairedRise(f);
+ const minFront=measured?Math.max(7,ridge-Math.max(ridge*.25,measured*depth/24)):ridge*.75;
+ let front=range(0,6).map(n=>b-n).find(y=>median(center.map(x=>z(x,y)))>=minFront);
  if(!Number.isFinite(front))return;
  const full=range(l+3,r-3,2);
  const inRoof=v=>between(v,7,25);
@@ -24048,7 +24073,7 @@ function twin(f,photo){
   front-=end-b;
   end=b;
  }
- const pitch=photo?.pitch??4;
+ const pitch=photo?.pitch??measured??4;
  const {face,finish}=builder(f,pitch,10);
  const y=(t+front)/2;
  const ring=[[l,t],[r,t],[r,front]],line=[[r,front]];
@@ -24063,7 +24088,7 @@ function twin(f,photo){
  }
  ring.push([l,front]);
  face('Front slope',[[l,y],[r,y],...line,[l,front]],'RKEVVEVVEK',180);
- return finish(ring,(anchored?'Mapped bounds retained. ':'')+'Two elevated projections. Symmetric gables and outer edges inferred.'+(photo?' Photo pitch.':' Pitch assumed.'));
+ return finish(ring,(anchored?'Mapped bounds retained. ':'')+'Two elevated projections. Symmetric gables and outer edges inferred.'+(photo?' Photo pitch.':measured?' Lidar average of opposing slopes. Verify each slope.':' Pitch assumed.'));
 }
 
 // Test an inset rear cover against the transverse ridge and the front edge.
