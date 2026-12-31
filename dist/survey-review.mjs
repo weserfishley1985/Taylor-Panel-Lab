@@ -99,9 +99,9 @@ function twin(f,photo){
  const center=range(mid-3,mid+3);
  const ridge=median(center.map(x=>z(x,(rear+b)/2)));
  if(!between(ridge,8,23))return;
- const t=range(rear,rear+7).find(y=>median(center.map(x=>z(x,y)))>=ridge*.65);
- if(!Number.isFinite(t))return;
- const front=range(0,6).map(n=>b-n).find(y=>median(center.map(x=>z(x,y)))>=ridge*.75);
+ const supportRear=range(rear,rear+7).find(y=>median(center.map(x=>z(x,y)))>=ridge*.65);
+ if(!Number.isFinite(supportRear))return;
+ let front=range(0,6).map(n=>b-n).find(y=>median(center.map(x=>z(x,y)))>=ridge*.75);
  if(!Number.isFinite(front))return;
  const full=range(l+3,r-3,2);
  const inRoof=v=>between(v,7,25);
@@ -115,10 +115,19 @@ function twin(f,photo){
  const span=round(Math.min(d-a,h-e,...support.map(([p,q])=>q-p+1)));
  const half=span/2;
  if(!between(span,12,depth*.8))return;
- const end=round(median([d-half,e+half].map(x=>{
+ let end=round(median([d-half,e+half].map(x=>{
   let y=b+3;while(y<b+11&&between(z(x,y),ridge*.6,23))y++;return y-.5;
  })));
  if(!between(end-front,3,10))return;
+ // A height threshold inside a sloping plane is not a new eave.
+ // When the opposite edge also drifts, preserve the mapped envelope
+ // and transfer the measured recess depth rather than translating the roof.
+ const t=rear;
+ const anchored=supportRear-rear>depth*.12&&end>b;
+ if(anchored){
+  front-=end-b;
+  end=b;
+ }
  const pitch=photo?.pitch??4;
  const {face,finish}=builder(f,pitch,10);
  const y=(t+front)/2;
@@ -134,7 +143,7 @@ function twin(f,photo){
  }
  ring.push([l,front]);
  face('Front slope',[[l,y],[r,y],...line,[l,front]],'RKEVVEVVEK',180);
- return finish(ring,'Two elevated projections. Symmetric gables and outer edges inferred.'+(photo?' Photo pitch.':' Pitch assumed.'));
+ return finish(ring,(anchored?'Mapped bounds retained. ':'')+'Two elevated projections. Symmetric gables and outer edges inferred.'+(photo?' Photo pitch.':' Pitch assumed.'));
 }
 
 // Test an inset rear cover against the transverse ridge and the front edge.
@@ -203,8 +212,22 @@ function covered(f,photo){
  'Cross gable with two bright covers. Cover pitch assumed '+coverRise+'/12.'+(photo?' Photo pitch.':' Lidar pitch.'));
 }
 export function surveyDraft(hit,photo=null){
- if(!hit?.inside||!hit.evidence?.heightGrid||hit.tuning||hit.tuned||hit.points.length>12)return null;
- try{
+ try{return reviewSurvey(hit,photo)}catch{return null}
+}
+function reviewSurvey(hit,photo){
+ if(!hit?.inside||!hit.evidence?.heightGrid||hit.tuning||hit.tuned)return null;
+ // Added side returns may hide the original courtyard topology.
+ if(hit.originalPoints?.length===8&&hit.points.length>8&&hit.originalPick?.inside){
+  const original={...hit,points:hit.originalPoints,originalPoints:null};
+  const steps=[];
+  for(let turn=0;turn<4;turn++){
+   const f=frame(original,turn);
+   const candidate=f&&courtyard(f,photo);
+   if(candidate)steps.push(candidate);
+  }
+  if(steps.length===1)return steps[0];
+ }
+ if(hit.points.length>12)return null;
   const candidates=[];
   for(let turn=0;turn<4;turn++){
    const f=frame(hit,turn);
@@ -213,7 +236,6 @@ export function surveyDraft(hit,photo=null){
    if(model)candidates.push(model);
   }
   return candidates.length===1?candidates[0]:null;
- }catch{return null}
 }
 
 // A recessed courtyard between unequal wings. Require a height break along
@@ -233,7 +255,17 @@ function courtyard(f,photo){
  const y=top+a;
  const heights=range(west+a,seam-5).map(x=>z(x,y));
  const hi=median(heights),lo=median(range(seam+3,r-k).map(x=>z(x,top+k)));
- if(!between(hi-lo,.5,4)||!between(lo,8,24))return;
+ // Compare parallel strips below the ridge. Raster smoothing at the
+ // crest can hide a step and bias pitch down on both wings.
+ const strips=range(2,Math.floor(a*.7),2).map(offset=>{
+  const row=top+offset;
+  const upper=median(range(west+a,seam-4).map(x=>z(x,row)));
+  const lower=median(range(seam+4,r-k).map(x=>z(x,row)));
+  return {offset,upper,lower};
+ });
+ const step=median(strips.map(v=>v.upper-v.lower));
+ if(!between(hi-lo,.2,4)||!between(lo,8,24)||!between(step,.75,4)||
+    strips.filter(v=>Math.abs(v.upper-v.lower-step)<.65).length<3)return;
  const scan=range(short-1,b-5);
  const depth=round(median(scan.map(row=>{
   const inside=light(west+5,row);
@@ -247,9 +279,11 @@ function courtyard(f,photo){
  if(!Number.isFinite(start))return;
  const d=(b-start)/2,outer=west-depth;
  if(!(d>w&&d<w+depth/2&&start>notch))return;
- const slope=photo?.pitch??round(median(range(west+a,seam-5).map(x=>12*(z(x,y)-z(x,top+2))/(a-2))));
+ const gradients=strips.flatMap((v,i)=>strips.slice(i+1).flatMap(q=>
+  ['upper','lower'].map(key=>12*(q[key]-v[key])/(q.offset-v.offset))));
+ const slope=photo?.pitch??round(median(gradients));
  if(!between(slope,2,8))return;
- const upper=round(hi-a*slope/12),lower=round(lo-k*slope/12);
+ const upper=round(median(strips.map(v=>v.upper-v.offset*slope/12))),lower=round(upper-step);
  if(upper<=lower||lower<5)return;
  const {face,finish}=builder(f,slope,upper);
  const A=[west,top],B=[r,top],C=[r,short],D=[seam,short],E=[seam,notch],F=[inner,notch],
