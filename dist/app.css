@@ -585,3 +585,10 @@ body:has(#threeTip.trim-positioning) #toast,body:has(#threeTip.positioning) #toa
  }
 }
 
+#outlineReview .outline-actions :is(#surveyCompare,#gableCheck,#gableFile)[hidden]{display:none}
+#outlineReview:has(#gableCheck:not([hidden])) .outline-actions{flex-wrap:wrap;gap:5px;max-width:100%}
+#outlineReview:has(#gableCheck:not([hidden])) .outline-actions button{flex:1 1 80px;min-width:0;white-space:normal;padding:5px;font-size:12px}
+@media(max-width:720px){
+ #outlineReview:has(#gableCheck:not([hidden])){overflow:auto;max-height:70%}
+ #outlineReview:has(#gableCheck:not([hidden]))>div:first-child{min-height:76px}
+}

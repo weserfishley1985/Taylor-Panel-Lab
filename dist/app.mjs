@@ -1,8 +1,10 @@
+import {loadRoofEvidence} from './roof-evidence.mjs';
 import {canSetSouthDepth,setSouthDepth} from "./metal-building.mjs";
 import {setupMaterialZones} from './material-zones.mjs';
 import {setupSectionPanels} from './section-panels.mjs';
 import {setupPricing} from './pricing-controls.mjs';
 import {tuneRoof} from './outline-tuner.mjs';
+import {surveyDraft,photoRise} from './survey-review.mjs';
 import {inferAerialRoof} from './aerial-roof.mjs';
 import {buildAerialModel} from './aerial-model.mjs';
 import {setupGoogleTest} from './google-test.mjs';
@@ -146,7 +148,7 @@ $('#rectangleGuide').onclick=()=>{
  autoStatus('1 of 3 · Click a roof corner');
  footprintTip('Mark one full edge, then the opposite edge.');
 };
-function markRectangle(click){
+async function markRectangle(click){
  if(!rectangle.length){
   rectangle.push(click);
   previewLayer=L.circleMarker(lat(click),{interactive:false,radius:5,color:'#ffe57d',fillOpacity:1}).addTo(map);
@@ -165,7 +167,15 @@ function markRectangle(click){
  const points=rectangularGuide(...rectangle,click);
  if(!points){autoStatus('Choose the opposite roof edge');return;}
  cancelOutline();
- showFootprint({points,inside:true},{id:'trace',label:'Traced rectangle'},click);
+ const controller=new AbortController(),base=state;
+ outlineRequest=controller;
+ autoStatus('Checking aerial and elevation data for your trace…');
+ let evidence=null;
+ try{evidence=await loadRoofEvidence(points,controller.signal);}catch{/* Preserve manual tracing offline. */}
+ if(outlineRequest!==controller)return;
+ outlineRequest=null;
+ if(controller.signal.aborted||state!==base||tool!=='auto'||view!=='map')return;
+ showFootprint({points,inside:true,evidence},{id:'trace',label:'Traced rectangle'},click);
 }
 function canDraftAddress(project,hit,drawing){
  return !!hit?.inside && !project.faces.length && !project.walls.length && !project.outlines.length && !project.building && !drawing.length;
@@ -202,7 +212,7 @@ async function autoOutline(location,byAddress=false){
   }
   if(byAddress && $('#autoByAddress').checked && canDraftAddress(state,hit,draft)){
    const info=describeFootprint(hit,source,click);
-   if(hasRoofEvidence(info.draft)){
+   if(hasRoofEvidence(info.draft)&&!(hit.evidence&&surveyDraft(hit))){
     const before=state;
     await acceptRoofDraft(info);
     if(state!==before||controller.signal.aborted)return;
@@ -300,20 +310,20 @@ function describeFootprint(hit,source,click){
  const replace=sample||distant;
  if(!dupe&&!replace&&state.outlines.length>=20)return {error:'This project already contains 20 outlines'};
  const size=area(hit.points.map(p=>project(p,click)))/(FT*FT);
- const label=hit.tuned?'Adjusted outline':!hit.inside?'Nearby building · check selection':hit.alignment?'Aligned outline':source.id==='trace'?'Traced rectangle':'Mapped footprint';
+ const label=hit.proposal&&!hit.tuned?'Experimental estimate':hit.tuned?'Adjusted outline':!hit.inside?'Nearby building · check selection':hit.alignment?'Aligned outline':source.id==='trace'?'Traced rectangle':'Mapped footprint';
  const count=hit.sections?.length||0;
  const added=count?' · '+count+' added section'+(count===1?'':'s'):'';
  let draft=null;
- try{draft=inferAerialRoof(hit.points,hit.evidence,hit.tuning);}catch{/* The tracing guide remains available. */}
+ try{draft=(!hit.tuned&&hit.proposal)||inferAerialRoof(hit.points,hit.evidence,hit.tuning);}catch{/* The tracing guide remains available. */}
  const changes=[];
  if(hit.alignment&&!hit.tuned)changes.push(hit.alignment.adjustedEdges+(hit.alignment.adjustedEdges===1?' edge':' edges')+' shifted by up to '+Math.ceil(hit.alignment.maxShift/FT*12)+' in');
  if(hit.tuned)changes.push('Preview adjusted by hand');
  if(draft&&changes.length)draft={...draft,note:changes.join('. ')+'. '+draft.note};
  const estimate=draft?aerialEstimate(draft):'';
- const detailCredit=(count||hit.alignment||hit.tuned)&&hit.detailSource?' · '+hit.detailSource:draft?.basis==='lidar'?' · DOGAMI lidar':
+ const detailCredit=hit.proposal&&!hit.tuned?hit.credit:(count||hit.alignment||hit.tuned)&&hit.detailSource?' · '+hit.detailSource:draft?.basis==='lidar'?' · DOGAMI lidar':
   draft?.basis==='imagery'?(hit.evidence.imagery==='osip'?' · OSIP':' · USGS NAIP'):'';
  const notice=dupe?'This guide is already in the project.':replace?(sample?'Replaces the sample and its edits. Undo is available.':'Far from your work. Start a new project or cancel. Undo is available.'):'';
- const advice=count?('Check the cyan addition'+(count===1?'':'s')+' and overhangs. '+notice).trim():notice||'Check the shape and overhangs before tracing.';
+ const advice=hit.proposal&&!hit.tuned?'Check the location and all dimensions. A similar area can hide a shifted roof. '+notice:count?('Check the cyan addition'+(count===1?'':'s')+' and overhangs. '+notice).trim():notice||'Check the shape and overhangs before tracing.';
  const button=dupe?'Show in Plan':replace&&!sample?'Start new project':'Use outline';
  return {base,hit,source,click,dupe,replace,draft,estimate,lines:roofLines(draft),area:label+' · '+num(size)+' ft²'+added,advice,button,detailCredit};
 }
@@ -322,7 +332,7 @@ function selectExistingOutline(dupe){
  setTool('pan');updateEditor();focusOutline(dupe.points,false);
  autoStatus('This outline is already in your project');
 }
-function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null){
+function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null,option=null){
   const info=describeFootprint(hit,source,click);
   if(info.dupe&&!enhanced&&!info.draft)return selectExistingOutline(info.dupe);
   if(info.error){
@@ -332,7 +342,14 @@ function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null){
   }
   const firstPreview=!review,withSections=Boolean(hit.sections?.length);
   const before=review?.before||{center:map.getCenter(),zoom:map.getZoom()};
-  review={...info,enhanced,before};
+  if(!option&&!hit.tuned){
+   const model=surveyDraft(hit);
+   if(model)option=surveyOption(hit,model);
+  }
+  review={...info,enhanced,before,option};
+  $('#surveyCompare').hidden=!option;
+  $('#surveyCompare').textContent=hit===option?'Previous outline':option?.photoFit?'Photo pitch':'Suggested sections';
+  $('#gableCheck').hidden=!hit.inside||hit.tuned;
   previewLayer?.remove();
   previewLayer=L.layerGroup().addTo(map);
   for(const section of hit.sections||[]){
@@ -363,6 +380,50 @@ function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null){
   // Preserve zoom and position while comparing the two outlines.
   if(firstPreview)focusOutline(hit.points,true);
 }
+function surveyOption(prior,proposal,photoFit=false){
+ const credit=proposal.basis==='proposal'?' · DOGAMI lidar + '+(prior.evidence.imagery==='osip'?'OSIP':'aerial data'):'';
+ return {...prior,proposal,prior,credit:credit+(photoFit?' · photo pitch':''),photoFit,
+  sections:[],alignment:null,originalPoints:null,points:proposal.footprint};
+}
+$('#surveyCompare').onclick=()=>{
+ if(!review?.option||review.base!==state)return;
+ const {hit,option,source,click}=review;
+ showFootprint(hit===option?option.prior:option,source,click,undefined,option);
+};
+let photoReview;
+$('#gableCheck').onclick=()=>{
+ photoReview=review;
+ if(!photoReview)return;
+ if(!confirm('Choose a level, straight-on photo cropped tightly around one centered gable. Panel Lab estimates the common main pitch only. Perspective can distort it. The image stays on this device. Preview before building?'))return;
+ $('#gableFile').click();
+};
+$('#gableFile').onchange=async e=>{
+ const current=photoReview,file=e.target.files[0];
+ e.target.value='';
+ if(!file||!current||review!==current)return;
+ let bitmap;
+ try{
+  if(file.size>16000000||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error();
+  bitmap=await createImageBitmap(file);
+  if(current!==review||current.base!==state)return;
+  const canvas=document.createElement('canvas'),scale=Math.min(1,400/Math.max(bitmap.width,bitmap.height));
+  const w=canvas.width=Math.round(bitmap.width*scale),h=canvas.height=Math.round(bitmap.height*scale);
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(bitmap,0,0,w,h);
+  const fit=photoRise(ctx.getImageData(0,0,w,h));
+  if(!fit)return toast('No clear gable. Crop around both slopes or fine-tune manually.');
+  const {hit,source,click}=current,base=hit.prior||hit;
+  let model=hit.proposal?.basis==='proposal'?surveyDraft(base,fit):null;
+  if(!model&&hit.proposal?.basis!=='proposal'){
+   model=inferAerialRoof(base.points,base.evidence,{pitch:fit.pitch});
+   if(model)model={...model,footprint:base.points,note:'Photo pitch estimate '+fit.pitch+'/12. Verify on site. '+model.note};
+  }
+  if(!model)return toast('Cannot safely fit this pitch. Check the roof manually.');
+  const option=surveyOption(base,model,true);
+  showFootprint(option,source,click,null,option);
+ }catch{toast('Choose a JPG, PNG or WebP up to 16 MB.')}
+ finally{bitmap?.close();photoReview=null;}
+};
 $('#tuneOutline').onclick=()=>{
  const initial=review;
  if(!initial||initial.base!==state||view!=='map'||tool!=='auto')return;

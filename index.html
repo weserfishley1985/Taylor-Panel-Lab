@@ -1260,6 +1260,13 @@ body:has(#threeTip.trim-positioning) #toast,body:has(#threeTip.positioning) #toa
  }
 }
 
+#outlineReview .outline-actions :is(#surveyCompare,#gableCheck,#gableFile)[hidden]{display:none}
+#outlineReview:has(#gableCheck:not([hidden])) .outline-actions{flex-wrap:wrap;gap:5px;max-width:100%}
+#outlineReview:has(#gableCheck:not([hidden])) .outline-actions button{flex:1 1 80px;min-width:0;white-space:normal;padding:5px;font-size:12px}
+@media(max-width:720px){
+ #outlineReview:has(#gableCheck:not([hidden])){overflow:auto;max-height:70%}
+ #outlineReview:has(#gableCheck:not([hidden]))>div:first-child{min-height:76px}
+}
 </style><style id="lab-theme">
 /* Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
 
@@ -2547,7 +2554,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 <div id="faceEditor" hidden><label for="faceName">Selected plane name</label><input id="faceName" maxlength="60"><div class="two"><div><label for="faceType">Type</label><select id="faceType"><option>Main roof</option><option>Dormer</option><option>Porch</option><option>Garage</option></select></div><div><label for="pitch">Pitch / 12</label><input id="pitch" type="number" min="0" max="24" step="0.25" value="6"></div></div><label for="bearing">Downslope direction <output id="bearingValue">180° S</output></label><input id="bearing" type="range" min="0" max="359" step="0.01"><div class="compass"><button data-bearing="0">N ↑</button><button data-bearing="90">E →</button><button data-bearing="180">S ↓</button><button data-bearing="270">W ←</button></div><label for="eaveHeight">Low edge height (ft, for 3D)</label><input id="eaveHeight" type="number" min="0" max="200" step="0.5" value="10"><p class="source">Enter pitch from a site measurement. Set heights to align adjoining planes in 3D.</p><button id="deletePlane" class="danger">Delete selected plane</button></div><button id="next" class="primary full next">Next: label edges →</button></aside>
 <section class="workspace" aria-label="Roof planning workspace"><div id="map" aria-label="Interactive aerial map"></div><div id="three" hidden aria-label="Interactive 3D roof and wall model"></div><div class="map-top"><span id="mapStatus" class="pill" role="status">Loading aerial imagery…</span><div class="segmented"><button id="mapView" class="active">Aerial</button><button id="planView">Plan</button><button id="threeView">3D</button></div></div><div id="outlineReview" hidden>
 <div aria-live="polite"><strong id="outlineArea"></strong><a id="outlineSource" target="_blank" rel="noreferrer"></a><p id="roofEstimate" hidden></p><p id="outlineAdvice"></p></div>
-<div class="outline-actions"><button id="toggleSections" type="button" aria-controls="outlineArea roofEstimate outlineAdvice map" hidden>Original</button><button id="tuneOutline" type="button">Fine-tune</button><button id="retryOutline" type="button">Try again</button><button id="useOutline" type="button">Use outline</button><button id="buildOutline3D" type="button" class="primary" aria-describedby="roofEstimate outlineAdvice" hidden>Build 3D</button></div></div>
+<div class="outline-actions"><button id="toggleSections" type="button" aria-controls="outlineArea roofEstimate outlineAdvice map" hidden>Original</button><button id="surveyCompare" type="button" hidden>Suggested sections</button><button id="gableCheck" type="button">Gable photo</button><input id="gableFile" type="file" accept="image/png,image/jpeg,image/webp" hidden><button id="tuneOutline" type="button">Fine-tune</button><button id="retryOutline" type="button">Try again</button><button id="useOutline" type="button">Use outline</button><button id="buildOutline3D" type="button" class="primary" aria-describedby="roofEstimate outlineAdvice" hidden>Build 3D</button></div></div>
 <div class="map-bottom"><div id="mapTip">Drag to pan · scroll to zoom · click Draw plane to trace</div><button id="rectangleGuide" type="button" hidden>Trace rectangle</button><button id="lock">Lock map</button></div><div id="threeTip" hidden><div id="threeActions" hidden><button id="trim3d" type="button">Building trim</button><button id="focus3d" type="button" aria-pressed="false">Inspect surface</button><button id="zoomIn3d" type="button" aria-label="Zoom in">+</button><button id="zoomOut3d" type="button" aria-label="Zoom out">−</button><button id="reset3d" type="button">Full model</button></div><span id="threeHint">Drag to orbit · scroll to zoom</span></div><div id="roofCompare" hidden>
 <div id="roofOrigin" role="status"></div>
 <div class="compareLinks"><select id="streetSide" aria-label="Street side of building"><option value="180">South</option><option value="270">West</option><option value="0">North</option><option value="90">East</option></select>
@@ -3633,11 +3640,13 @@ function createAerialTiles(L,options){
 return {createAerialTiles};
 };
 factories["app"]=function(){
+const {loadRoofEvidence}=use("roof-evidence");
 const {canSetSouthDepth,setSouthDepth}=use("metal-building");
 const {setupMaterialZones}=use("material-zones");
 const {setupSectionPanels}=use("section-panels");
 const {setupPricing}=use("pricing-controls");
 const {tuneRoof}=use("outline-tuner");
+const {surveyDraft,photoRise}=use("survey-review");
 const {inferAerialRoof}=use("aerial-roof");
 const {buildAerialModel}=use("aerial-model");
 const {setupGoogleTest}=use("google-test");
@@ -3781,7 +3790,7 @@ $('#rectangleGuide').onclick=()=>{
  autoStatus('1 of 3 · Click a roof corner');
  footprintTip('Mark one full edge, then the opposite edge.');
 };
-function markRectangle(click){
+async function markRectangle(click){
  if(!rectangle.length){
   rectangle.push(click);
   previewLayer=L.circleMarker(lat(click),{interactive:false,radius:5,color:'#ffe57d',fillOpacity:1}).addTo(map);
@@ -3800,7 +3809,15 @@ function markRectangle(click){
  const points=rectangularGuide(...rectangle,click);
  if(!points){autoStatus('Choose the opposite roof edge');return;}
  cancelOutline();
- showFootprint({points,inside:true},{id:'trace',label:'Traced rectangle'},click);
+ const controller=new AbortController(),base=state;
+ outlineRequest=controller;
+ autoStatus('Checking aerial and elevation data for your trace…');
+ let evidence=null;
+ try{evidence=await loadRoofEvidence(points,controller.signal);}catch{/* Preserve manual tracing offline. */}
+ if(outlineRequest!==controller)return;
+ outlineRequest=null;
+ if(controller.signal.aborted||state!==base||tool!=='auto'||view!=='map')return;
+ showFootprint({points,inside:true,evidence},{id:'trace',label:'Traced rectangle'},click);
 }
 function canDraftAddress(project,hit,drawing){
  return !!hit?.inside && !project.faces.length && !project.walls.length && !project.outlines.length && !project.building && !drawing.length;
@@ -3837,7 +3854,7 @@ async function autoOutline(location,byAddress=false){
   }
   if(byAddress && $('#autoByAddress').checked && canDraftAddress(state,hit,draft)){
    const info=describeFootprint(hit,source,click);
-   if(hasRoofEvidence(info.draft)){
+   if(hasRoofEvidence(info.draft)&&!(hit.evidence&&surveyDraft(hit))){
     const before=state;
     await acceptRoofDraft(info);
     if(state!==before||controller.signal.aborted)return;
@@ -3935,20 +3952,20 @@ function describeFootprint(hit,source,click){
  const replace=sample||distant;
  if(!dupe&&!replace&&state.outlines.length>=20)return {error:'This project already contains 20 outlines'};
  const size=area(hit.points.map(p=>project(p,click)))/(FT*FT);
- const label=hit.tuned?'Adjusted outline':!hit.inside?'Nearby building · check selection':hit.alignment?'Aligned outline':source.id==='trace'?'Traced rectangle':'Mapped footprint';
+ const label=hit.proposal&&!hit.tuned?'Experimental estimate':hit.tuned?'Adjusted outline':!hit.inside?'Nearby building · check selection':hit.alignment?'Aligned outline':source.id==='trace'?'Traced rectangle':'Mapped footprint';
  const count=hit.sections?.length||0;
  const added=count?' · '+count+' added section'+(count===1?'':'s'):'';
  let draft=null;
- try{draft=inferAerialRoof(hit.points,hit.evidence,hit.tuning);}catch{/* The tracing guide remains available. */}
+ try{draft=(!hit.tuned&&hit.proposal)||inferAerialRoof(hit.points,hit.evidence,hit.tuning);}catch{/* The tracing guide remains available. */}
  const changes=[];
  if(hit.alignment&&!hit.tuned)changes.push(hit.alignment.adjustedEdges+(hit.alignment.adjustedEdges===1?' edge':' edges')+' shifted by up to '+Math.ceil(hit.alignment.maxShift/FT*12)+' in');
  if(hit.tuned)changes.push('Preview adjusted by hand');
  if(draft&&changes.length)draft={...draft,note:changes.join('. ')+'. '+draft.note};
  const estimate=draft?aerialEstimate(draft):'';
- const detailCredit=(count||hit.alignment||hit.tuned)&&hit.detailSource?' · '+hit.detailSource:draft?.basis==='lidar'?' · DOGAMI lidar':
+ const detailCredit=hit.proposal&&!hit.tuned?hit.credit:(count||hit.alignment||hit.tuned)&&hit.detailSource?' · '+hit.detailSource:draft?.basis==='lidar'?' · DOGAMI lidar':
   draft?.basis==='imagery'?(hit.evidence.imagery==='osip'?' · OSIP':' · USGS NAIP'):'';
  const notice=dupe?'This guide is already in the project.':replace?(sample?'Replaces the sample and its edits. Undo is available.':'Far from your work. Start a new project or cancel. Undo is available.'):'';
- const advice=count?('Check the cyan addition'+(count===1?'':'s')+' and overhangs. '+notice).trim():notice||'Check the shape and overhangs before tracing.';
+ const advice=hit.proposal&&!hit.tuned?'Check the location and all dimensions. A similar area can hide a shifted roof. '+notice:count?('Check the cyan addition'+(count===1?'':'s')+' and overhangs. '+notice).trim():notice||'Check the shape and overhangs before tracing.';
  const button=dupe?'Show in Plan':replace&&!sample?'Start new project':'Use outline';
  return {base,hit,source,click,dupe,replace,draft,estimate,lines:roofLines(draft),area:label+' · '+num(size)+' ft²'+added,advice,button,detailCredit};
 }
@@ -3957,7 +3974,7 @@ function selectExistingOutline(dupe){
  setTool('pan');updateEditor();focusOutline(dupe.points,false);
  autoStatus('This outline is already in your project');
 }
-function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null){
+function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null,option=null){
   const info=describeFootprint(hit,source,click);
   if(info.dupe&&!enhanced&&!info.draft)return selectExistingOutline(info.dupe);
   if(info.error){
@@ -3967,7 +3984,14 @@ function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null){
   }
   const firstPreview=!review,withSections=Boolean(hit.sections?.length);
   const before=review?.before||{center:map.getCenter(),zoom:map.getZoom()};
-  review={...info,enhanced,before};
+  if(!option&&!hit.tuned){
+   const model=surveyDraft(hit);
+   if(model)option=surveyOption(hit,model);
+  }
+  review={...info,enhanced,before,option};
+  $('#surveyCompare').hidden=!option;
+  $('#surveyCompare').textContent=hit===option?'Previous outline':option?.photoFit?'Photo pitch':'Suggested sections';
+  $('#gableCheck').hidden=!hit.inside||hit.tuned;
   previewLayer?.remove();
   previewLayer=L.layerGroup().addTo(map);
   for(const section of hit.sections||[]){
@@ -3998,6 +4022,50 @@ function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null){
   // Preserve zoom and position while comparing the two outlines.
   if(firstPreview)focusOutline(hit.points,true);
 }
+function surveyOption(prior,proposal,photoFit=false){
+ const credit=proposal.basis==='proposal'?' · DOGAMI lidar + '+(prior.evidence.imagery==='osip'?'OSIP':'aerial data'):'';
+ return {...prior,proposal,prior,credit:credit+(photoFit?' · photo pitch':''),photoFit,
+  sections:[],alignment:null,originalPoints:null,points:proposal.footprint};
+}
+$('#surveyCompare').onclick=()=>{
+ if(!review?.option||review.base!==state)return;
+ const {hit,option,source,click}=review;
+ showFootprint(hit===option?option.prior:option,source,click,undefined,option);
+};
+let photoReview;
+$('#gableCheck').onclick=()=>{
+ photoReview=review;
+ if(!photoReview)return;
+ if(!confirm('Choose a level, straight-on photo cropped tightly around one centered gable. Panel Lab estimates the common main pitch only. Perspective can distort it. The image stays on this device. Preview before building?'))return;
+ $('#gableFile').click();
+};
+$('#gableFile').onchange=async e=>{
+ const current=photoReview,file=e.target.files[0];
+ e.target.value='';
+ if(!file||!current||review!==current)return;
+ let bitmap;
+ try{
+  if(file.size>16000000||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error();
+  bitmap=await createImageBitmap(file);
+  if(current!==review||current.base!==state)return;
+  const canvas=document.createElement('canvas'),scale=Math.min(1,400/Math.max(bitmap.width,bitmap.height));
+  const w=canvas.width=Math.round(bitmap.width*scale),h=canvas.height=Math.round(bitmap.height*scale);
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(bitmap,0,0,w,h);
+  const fit=photoRise(ctx.getImageData(0,0,w,h));
+  if(!fit)return toast('No clear gable. Crop around both slopes or fine-tune manually.');
+  const {hit,source,click}=current,base=hit.prior||hit;
+  let model=hit.proposal?.basis==='proposal'?surveyDraft(base,fit):null;
+  if(!model&&hit.proposal?.basis!=='proposal'){
+   model=inferAerialRoof(base.points,base.evidence,{pitch:fit.pitch});
+   if(model)model={...model,footprint:base.points,note:'Photo pitch estimate '+fit.pitch+'/12. Verify on site. '+model.note};
+  }
+  if(!model)return toast('Cannot safely fit this pitch. Check the roof manually.');
+  const option=surveyOption(base,model,true);
+  showFootprint(option,source,click,null,option);
+ }catch{toast('Choose a JPG, PNG or WebP up to 16 MB.')}
+ finally{bitmap?.close();photoReview=null;}
+};
 $('#tuneOutline').onclick=()=>{
  const initial=review;
  if(!initial||initial.base!==state||view!=='map'||tool!=='auto')return;
@@ -23848,6 +23916,282 @@ async function readSteppedWalls(doc) {
 }
 
 return {wallFrames,readSteppedWalls};
+};
+factories["survey-review"]=function(){
+const {FT,project,unproject,area,validPolygon}=use("geometry");
+
+// Survey coordinates below are local feet, positive across and toward the front.
+// Return an alternative for review, never a field measurement.
+const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+const median=a=>a.filter(Number.isFinite).sort((a,b)=>a-b)[Math.floor(a.filter(Number.isFinite).length/2)];
+const range=(a,b,step=1)=>Array.from({length:Math.max(0,Math.floor((b-a)/step)+1)},(_,i)=>a+i*step);
+const round=x=>Math.round(x*2)/2;
+const between=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b;
+const codes={E:'Eave',R:'Ridge',V:'Valley',H:'Hip',K:'Rake',F:'Flashing'};
+
+// A tight, level photograph of one gable. Vote for two long, oppositely
+// sloped edges with a common apex. Require support on both sides.
+function photoRise({width:w,height:h,data}){
+ if(!between(w,96,640)||!between(h,36,640)||data?.length!==4*w*h)return null;
+ const gray=new Float32Array(w*h);
+ for(let i=0;i<gray.length;i++)gray[i]=(data[4*i]+2*data[4*i+1]+data[4*i+2])/4;
+ const energy=new Float32Array(w*h);
+ for(let j=2*w;j<gray.length-2*w;j++)energy[j]=Math.min(1,Math.abs(gray[j+2*w]-gray[j-2*w])/55);
+ let best=null,other=0;
+ const fits=[];
+ for(let r=2;r<=14;r+=.25){
+  let score=0;
+  for(let x=Math.floor(.36*w);x<=.64*w;x+=3){
+   for(let y=2;y<h-.27*w*r/12;y+=2){
+    let left=0,right=0;
+    for(let k=1;k<=24;k++){
+     const dx=Math.round(k*w/75),n=x+Math.round(y+dx*r/12)*w;
+     left+=energy[n-dx]||0;right+=energy[n+dx]||0;
+    }
+    score=Math.max(score,Math.min(left,right)/24);
+   }
+  }
+  fits.push({pitch:r,score});
+  if(!best||score>best.score)best={pitch:r,score};
+ }
+ for(const f of fits)if(Math.abs(f.pitch-best.pitch)>1)other=Math.max(other,f.score);
+ return best.score>.64&&best.score-other>.11?best:null;
+}
+
+function frame(hit,turn){
+ const {origin,span,heightGrid:g,photo}=hit.evidence;
+ const theta=turn*Math.PI/2,c=Math.round(Math.cos(theta)),s=Math.round(Math.sin(theta));
+ const xy=([x,y])=>[(x*c-y*s),(x*s+y*c)];
+ const geo=p=>{const [x,y]=xy(p);return unproject({x:x*FT,y:-y*FT},origin)};
+ const pts=hit.points.map(p=>{const {x,y}=project(p,origin);return [(x*c-y*s)/FT,(-x*s-y*c)/FT]});
+ if(pts.some(([x,y],i)=>{const [a,b]=pts[(i+1)%pts.length];return Math.min(Math.abs(x-a),Math.abs(y-b))>2.5}))return;
+ const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+ const bounds=vs=>[round(Math.min(...vs)),round(Math.max(...vs))];
+ const [l,r]=bounds(xs),[t,b]=bounds(ys);
+ if(!between(r-l,24,135)||!between(b-t,16,120))return;
+ const sample=(a,x,y,ch=0)=>{
+  if(!a)return NaN;
+  const [u,v]=xy([x,y]),i=Math.floor((.5+u*FT/span)*a.width),j=Math.floor((.5+v*FT/span)*a.height);
+  if(i<0||i>=a.width||j<0||j>=a.height)return NaN;
+  const k=j*a.width+i;
+  return a===g?a.data[k]:a.data[4*k+ch];
+ };
+ const z=(x,y)=>sample(g,x,y);
+ const light=(x,y)=>sample(photo,x,y);
+ return {origin,geo,z,light,turn,l,r,t,b,pts};
+}
+
+function builder(f,pitch,eave){
+ const faces=[],counts={ridge:0,hip:0,valley:0};
+ function face(name,points,labels,bearing,rise=pitch,low=eave){
+  const edges=Array.from(labels,ch=>codes[ch]);
+  if(edges.length!==points.length||!edges.every(Boolean)||!between(low,2,100))throw Error('Invalid survey plane');
+  for(const edge of edges)if(edge.toLowerCase() in counts)counts[edge.toLowerCase()]+=.5;
+  faces.push({name,id:'survey-'+faces.length,points:points.map(f.geo),edges,bearing:(bearing+90*f.turn)%360,eave:low,pitch:rise});
+ }
+ function finish(ring,note){
+  const footprint=ring.map(f.geo),plan=a=>a.map(p=>project(p,f.origin));
+  if(![footprint,...faces.map(v=>v.points)].every(p=>validPolygon(plan(p))))return null;
+  if(Math.abs(area(plan(footprint))-faces.reduce((s,v)=>s+area(plan(v.points)),0))>.01)return null;
+  if(Object.values(counts).some(n=>!Number.isInteger(n)))return null;
+  const all=faces.flatMap(v=>v.edges);
+  return {origin:f.origin,footprint,faces,pitch,wallHeight:eave,counts,basis:'proposal',shape:'mixed',
+   eaves:all.filter(x=>x==='Eave').length,rakes:all.filter(x=>x==='Rake').length,
+   note:note+' Main pitch '+pitch+'/12. Verify projections, pitch and heights before use.'};
+ }
+ return {face,finish};
+}
+
+// Identify separate elevated runs beyond an eave, ignoring isolated returns.
+function runs(start,end,ok){
+ const out=[];let a=null;
+ for(let x=start;x<=end+1;x++){
+  if(x<=end&&ok(x)){a??=x;continue}
+  if(a!=null&&x-a>=5)out.push([a,x-1]);
+  a=null;
+ }
+ return out;
+}
+function twin(f,photo){
+ const {l,r,t:rear,b,z,pts}=f,width=r-l,depth=b-rear;
+ if(pts.length!==4||width<1.4*depth||width>3*depth)return;
+ const mid=(l+r)/2;
+ const center=range(mid-3,mid+3);
+ const ridge=median(center.map(x=>z(x,(rear+b)/2)));
+ if(!between(ridge,8,23))return;
+ const t=range(rear,rear+7).find(y=>median(center.map(x=>z(x,y)))>=ridge*.65);
+ if(!Number.isFinite(t))return;
+ const front=range(0,6).map(n=>b-n).find(y=>median(center.map(x=>z(x,y)))>=ridge*.75);
+ if(!Number.isFinite(front))return;
+ const full=range(l+3,r-3,2);
+ const inRoof=v=>between(v,7,25);
+ if(full.filter(x=>inRoof(z(x,front-3))).length<full.length*.54)return;
+ const out=runs(l+2,r-2,x=>inRoof(z(x,b+3)));
+ if(out.length!==2)return;
+ const [[a,d],[e,h]]=out,gap=e-d;
+ if(!between(gap,width*.14,width*.44)||Math.abs((d+e)/2-mid)>width*.1||Math.min(d-a,h-e)<width*.16)return;
+ const support=runs(l+1,r-1,x=>between(z(x,b+3),ridge*.55,24));
+ if(support.length!==2)return;
+ const span=round(Math.min(d-a,h-e,...support.map(([p,q])=>q-p+1)));
+ const half=span/2;
+ if(!between(span,12,depth*.8))return;
+ const end=round(median([d-half,e+half].map(x=>{
+  let y=b+3;while(y<b+11&&between(z(x,y),ridge*.6,23))y++;return y-.5;
+ })));
+ if(!between(end-front,3,10))return;
+ const pitch=photo?.pitch??4;
+ const {face,finish}=builder(f,pitch,10);
+ const y=(t+front)/2;
+ const ring=[[l,t],[r,t],[r,front]],line=[[r,front]];
+ face('Rear slope',[[l,t],[r,t],[r,y],[l,y]],'EKRK',0);
+ for(const [u,v] of [[e,e+span],[d-span,d]]){
+  const x=(u+v)/2,apex=[x,front-half],ridge=[x,end];
+  if(u<=l||v>=r||front-half<=y)return;
+  ring.push([v,front],[v,end],[u,end],[u,front]);
+  line.push([v,front],apex,[u,front]);
+  face('Cross gable left',[[u,front],apex,ridge,[u,end]],'VRKE',270);
+  face('Cross gable right',[apex,[v,front],[v,end],ridge],'VEKR',90);
+ }
+ ring.push([l,front]);
+ face('Front slope',[[l,y],[r,y],...line,[l,front]],'RKEVVEVVEK',180);
+ return finish(ring,'Two elevated projections. Symmetric gables and outer edges inferred.'+(photo?' Photo pitch.':' Pitch assumed.'));
+}
+
+// Test an inset rear cover against the transverse ridge and the front edge.
+// Two independently visible covers and a persistent gable peak are required.
+function covered(f,photo){
+ const {l,r,t,b,pts,z,light}=f;
+ if(pts.length!==8||r-l<1.1*(b-t))return;
+ const ys=pts.map(p=>p[1]).sort((a,b)=>a-b);
+ const back=round(mean(ys.slice(2,6)));
+ if(ys[5]-ys[2]>3||!between(back-t,5,18))return;
+ const [u,v]=pts.filter(p=>Math.abs(p[1]-t)<2).map(p=>round(p[0])).sort((a,b)=>a-b);
+ if(!(u>l+2&&v<r-2&&v-u>7&&light((u+v)/2,(t+back)/2)>178))return;
+ const bands=runs(l+2,r-2,x=>light(x,b-3)>185&&light(x,b-5)>180);
+ if(bands.length!==1)return;
+ const [a,j]=bands[0];
+ if(j-a<8||a<=l+2||j>=r-2)return;
+
+
+ const peak=(x1,x2,y)=>{
+  const candidates=range(x1+2,x2-2);
+  const heights=candidates.map(x=>median([z(x,y-1),z(x,y),z(x,y+1)]));
+  const max=Math.max(...heights.filter(Number.isFinite));
+  const high=candidates.filter((x,i)=>heights[i]>max-.35);
+  return {x:mean(high),max};
+ };
+ const wings=[];
+ for(const [min,max,sign] of [[j,r,1],[l,a,-1]]){
+  if(!between(max-min,12,34))continue;
+  const p=peak(min,max,b-5),q=peak(min,max,b-2);
+  if(!between(p.max,8,22)||Math.abs(p.x-q.x)>3||Math.abs(p.x-(min+max)/2)>3.5)continue;
+  if(!between(q.max,8,22)||q.max-z(min+1,b-3)<1.1||q.max-z(max-1,b-3)<1.1)continue;
+  wings.push(sign);
+ }
+ if(wings.length!==1)return;
+ const flip=wings[0]===-1;
+ const L=flip?-r:l,R=flip?-l:r,A=flip?-j:a,J=flip?-a:j,U=flip?-v:u,V=flip?-u:v;
+ const profile=range(L+3,A-2).map(x=>{
+  let y=b;while(y>b-9&&!between(z(flip?-x:x,y),7,17))y--;return y;
+ });
+ const front=round(median(profile));
+ if(!between(b-front,2,8))return;
+ const mid=(front+back)/2,run=(front-back)/2;
+ const slopeSamples=range(L+3,A-2).flatMap(x=>[1,-1].map(sign=>{
+  const Z=y=>z(flip?-x:x,y);
+  return 12*(Z(mid+3*sign)-Z(mid+(run-2)*sign))/(run-5);
+ }));
+ const pitch=photo?.pitch??round(median(slopeSamples));
+ if(!between(pitch,2,9))return;
+ const low=round(median(range(u+2,v-2).map(x=>z(x,mid)))-pitch*run/12);
+ if(!between(low,6,18))return;
+ const coverRise=Math.min(2,pitch/2);
+ const attach=front-(b-front)*coverRise/(pitch-coverRise);
+ const width=R-J,apex=front-width/2;
+ if(apex<=mid+1||width<10||width>30||attach<=apex+1)return;
+ const ridge=R-width/2,join=J+front-attach;
+ const ctx=flip?{...f,geo:([x,y])=>f.geo([-x,y])}:f;
+ const {face,finish}=builder(ctx,pitch,low);
+ const P=[ridge,apex],Q=[ridge,b],T=[join,attach];
+ face('Rear main',[[L,back],[U,back],[V,back],[R,back],[R,mid],[L,mid]],'EFEKRK',0);
+ face('Front main',[[L,mid],[R,mid],[R,front],P,T,[A,attach],[A,front],[L,front]],'RKVVFKEK',180);
+ face('Cross gable inner',[P,Q,[J,b],T],'RKVV',flip?90:270);
+ face('Cross gable outer',[P,[R,front],[R,b],Q],'VEKR',flip?270:90);
+ face('Entry cover',[[A,attach],T,[J,b],[A,b]],'FVEK',180,coverRise,low);
+ face('Rear cover',[[U,t],[V,t],[V,back],[U,back]],'EKFK',0,coverRise,low-(back-t)*coverRise/12);
+ return finish([[L,back],[U,back],[U,t],[V,t],[V,back],[R,back],[R,b],[A,b],[A,front],[L,front]],
+ 'Cross gable with two bright covers. Cover pitch assumed '+coverRise+'/12.'+(photo?' Photo pitch.':' Lidar pitch.'));
+}
+function surveyDraft(hit,photo=null){
+ if(!hit?.inside||!hit.evidence?.heightGrid||hit.tuning||hit.tuned||hit.points.length>12)return null;
+ try{
+  const candidates=[];
+  for(let turn=0;turn<4;turn++){
+   const f=frame(hit,turn);
+   if(!f)continue;
+   const model=twin(f,photo)||covered(f,photo)||courtyard(f,photo);
+   if(model)candidates.push(model);
+  }
+  return candidates.length===1?candidates[0]:null;
+ }catch{return null}
+}
+
+// A recessed courtyard between unequal wings. Require a height break along
+// the ridge and a second, independently visible projection on the long wing.
+function courtyard(f,photo){
+ const {l,r,t,b,pts,z,light}=f;
+ if(pts.length!==8||!f.origin)return;
+ const pairs=pts.slice().sort((a,b)=>a[1]-b[1]);
+ for(let i=0;i<8;i+=2)if(Math.abs(pairs[i][1]-pairs[i+1][1])>2)return;
+ const level=i=>round(mean([pairs[i][1],pairs[i+1][1]]));
+ const notch=level(2),short=level(4),top=level(0);
+ const [inner,seam]=pairs.slice(2,4).map(p=>round(p[0])).sort((a,b)=>a-b);
+ const west=round(mean([Math.min(pairs[0][0],pairs[1][0]),Math.min(pairs[6][0],pairs[7][0])]));
+ if(Math.abs(Math.max(pairs[6][0],pairs[7][0])-inner)>2||Math.abs(Math.min(pairs[4][0],pairs[5][0])-seam)>2)return;
+ const a=(notch-top)/2,w=(inner-west)/2,k=(r-seam)/2;
+ if(!(b-short>10&&short-notch>5&&seam-inner>6&&w>6&&w<a&&k>a&&short-top>2*k+2&&a>8&&k<22))return;
+ const y=top+a;
+ const heights=range(west+a,seam-5).map(x=>z(x,y));
+ const hi=median(heights),lo=median(range(seam+3,r-k).map(x=>z(x,top+k)));
+ if(!between(hi-lo,.5,4)||!between(lo,8,24))return;
+ const scan=range(short-1,b-5);
+ const depth=round(median(scan.map(row=>{
+  const inside=light(west+5,row);
+  if(!between(inside,65,190)||!between(z(west-2,row),7,hi+2))return NaN;
+  let d=0;
+  while(d<12&&Math.abs(light(west-d,row)-inside)<32)d++;
+  return d;
+ })));
+ if(!between(depth,3,10))return;
+ const start=scan.find(row=>range(row,row+4).every(v=>Math.abs(light(west-depth/2,v)-light(west+5,v))<32));
+ if(!Number.isFinite(start))return;
+ const d=(b-start)/2,outer=west-depth;
+ if(!(d>w&&d<w+depth/2&&start>notch))return;
+ const slope=photo?.pitch??round(median(range(west+a,seam-5).map(x=>12*(z(x,y)-z(x,top+2))/(a-2))));
+ if(!between(slope,2,8))return;
+ const upper=round(hi-a*slope/12),lower=round(lo-k*slope/12);
+ if(upper<=lower||lower<5)return;
+ const {face,finish}=builder(f,slope,upper);
+ const A=[west,top],B=[r,top],C=[r,short],D=[seam,short],E=[seam,notch],F=[inner,notch],
+ G=[inner,b],H=[outer,b],I=[outer,start],J=[west,start],K=[west+a,y],L=[seam,y],
+ M=[r-k,top+k],N=[r-k,short-k],O=[west+w,notch-w],P=[west+w,start+w],Q=[inner-d,b-d],
+ R=[outer+d,b-d],T=[seam,top],V=[seam,top+k],W=[seam,top+2*k];
+ face('Upper rear',[A,T,L,K],'EKRH',0);
+ face('Upper entry',[E,F,O,K,L],'EVHRK',180);
+ face('Courtyard slope',[F,G,Q,P,O],'EHHRV',90);
+ face('Long wing hip',[G,H,R,Q],'EHRH',180);
+ face('Return hip',[H,I,R],'EHH',270);
+ face('Return slope',[I,J,P,Q,R],'EVHRH',0);
+ face('Outer slope',[J,A,K,O,P],'EHHRV',270);
+ face('Lower rear',[T,B,M,V],'EHRF',0,slope,lower);
+ face('Lower return',[V,M,W],'RVF',180,slope,lower);
+ face('Inner hip',[D,W,M,N],'EVRH',270,slope,lower);
+ face('Short wing hip',[C,D,N],'EHH',180,slope,lower);
+ face('Outer hip',[B,C,N,M],'EHRH',90,slope,lower);
+ return finish([A,B,C,D,E,F,G,H,I,J],(photo?'Photo pitch. ':'Lidar pitch. ')+'Possible height step and side return. Lower eaves '+lower+' ft. Check wall flashing and the roof break.');
+}
+
+return {photoRise,surveyDraft};
 };
 factories["trim-joints"]=function(){
 // Lengths and shifts are inches along the installed 3D run. A lap
