@@ -110,7 +110,6 @@ function cancelOutline(message=''){
  previewLayer=null;
  review=null;
  $('#outlineReview').hidden=true;
- $('#toggleSections').hidden=true;
  $('#autoOutline').removeAttribute('aria-busy');
  if(pending)autoStatus(message||state.address||'Ready to trace');
 }
@@ -310,7 +309,7 @@ function describeFootprint(hit,source,click){
  const replace=sample||distant;
  if(!dupe&&!replace&&state.outlines.length>=20)return {error:'This project already contains 20 outlines'};
  const size=area(hit.points.map(p=>project(p,click)))/(FT*FT);
- const label=hit.proposal&&!hit.tuned?'Experimental estimate':hit.tuned?'Adjusted outline':!hit.inside?'Nearby building · check selection':hit.alignment?'Aligned outline':source.id==='trace'?'Traced rectangle':'Mapped footprint';
+ const label=hit.proposal&&!hit.tuned?(hit.photoFit?'Photo pitch estimate':'Suggested sections · estimate'):hit.tuned?'Adjusted outline':!hit.inside?'Nearby building · check selection':hit.alignment?'Aligned outline':source.id==='trace'?'Traced rectangle':'Mapped footprint';
  const count=hit.sections?.length||0;
  const added=count?' · '+count+' added section'+(count===1?'':'s'):'';
  let draft=null;
@@ -332,9 +331,13 @@ function selectExistingOutline(dupe){
  setTool('pan');updateEditor();focusOutline(dupe.points,false);
  autoStatus('This outline is already in your project');
 }
-function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null,option=null){
+function showFootprint(hit,source,click){
+  if(!hit.proposal&&!hit.tuned){
+   const suggestion=surveyDraft(hit);
+   if(suggestion)hit=surveyOption(hit,suggestion);
+  }
   const info=describeFootprint(hit,source,click);
-  if(info.dupe&&!enhanced&&!info.draft)return selectExistingOutline(info.dupe);
+  if(info.dupe&&!hit.originalPoints&&!info.draft)return selectExistingOutline(info.dupe);
   if(info.error){
    autoStatus(info.error);
    footprintTip('Remove an outline or start a blank project.');
@@ -342,14 +345,8 @@ function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null,opt
   }
   const firstPreview=!review,withSections=Boolean(hit.sections?.length);
   const before=review?.before||{center:map.getCenter(),zoom:map.getZoom()};
-  if(!option&&!hit.tuned){
-   const model=surveyDraft(hit);
-   if(model)option=surveyOption(hit,model);
-  }
-  review={...info,enhanced,before,option};
-  $('#surveyCompare').hidden=!option;
-  $('#surveyCompare').textContent=hit===option?'Previous outline':option?.photoFit?'Photo pitch':'Suggested sections';
-  $('#gableCheck').hidden=!hit.inside||hit.tuned;
+  review={...info,before};
+  $("#gableCheck").hidden=!hit.inside||hit.tuned;
   previewLayer?.remove();
   previewLayer=L.layerGroup().addTo(map);
   for(const section of hit.sections||[]){
@@ -363,10 +360,6 @@ function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null,opt
   $('#useOutline').classList.toggle('primary',!info.draft);
   $('#roofEstimate').hidden=false;
   $('#roofEstimate').textContent=info.estimate||'Complex outline. Use the guide and draw the roof planes in Plan.';
-  const toggle=$('#toggleSections');
-  toggle.hidden=!enhanced;
-  toggle.textContent=hit===enhanced?'Original':enhanced?.tuned?'Adjusted':enhanced?.sections?.length?'With sections':'Aligned';
-  toggle.title=hit===enhanced?'Show the original mapped footprint':'Show suggested or adjusted edges';
   $('#outlineArea').textContent=info.area;
   $('#outlineSource').hidden=!source.info;
   if(source.info){
@@ -376,8 +369,8 @@ function showFootprint(hit,source,click,enhanced=hit.originalPoints?hit:null,opt
   $('#outlineAdvice').textContent=info.advice;
   $('#useOutline').textContent=info.button;
   $('#outlineReview').hidden=false;
-  autoStatus(info.dupe?'This outline is already in your project':info.lines.length&&hit.inside?'Gold ridges · Blue hips · Pink valleys · Green eaves · Purple rakes':source.id==='trace'?'Check your rectangle':!hit.inside?'Nearest edge is '+feet(hit.distance/FT)+' away':withSections?'Check the cyan roof sections':enhanced?'Original mapped footprint':'Check the highlighted building');
-  // Preserve zoom and position while comparing the two outlines.
+  autoStatus(info.dupe?'This outline is already in your project':info.lines.length&&hit.inside?'Gold ridges · Blue hips · Pink valleys · Green eaves · Purple rakes':source.id==='trace'?'Check your rectangle':!hit.inside?'Nearest edge is '+feet(hit.distance/FT)+' away':withSections?'Check the cyan roof sections':'Check the highlighted building');
+  // Preserve zoom and position when updating the preview.
   if(firstPreview)focusOutline(hit.points,true);
 }
 function surveyOption(prior,proposal,photoFit=false){
@@ -385,11 +378,6 @@ function surveyOption(prior,proposal,photoFit=false){
  return {...prior,proposal,prior,credit:credit+(photoFit?' · photo pitch':''),photoFit,
   sections:[],alignment:null,originalPoints:null,points:proposal.footprint};
 }
-$('#surveyCompare').onclick=()=>{
- if(!review?.option||review.base!==state)return;
- const {hit,option,source,click}=review;
- showFootprint(hit===option?option.prior:option,source,click,undefined,option);
-};
 let photoReview;
 $('#gableCheck').onclick=()=>{
  photoReview=review;
@@ -420,7 +408,7 @@ $('#gableFile').onchange=async e=>{
   }
   if(!model)return toast('Cannot safely fit this pitch. Check the roof manually.');
   const option=surveyOption(base,model,true);
-  showFootprint(option,source,click,null,option);
+  showFootprint(option,source,click);
  }catch{toast('Choose a JPG, PNG or WebP up to 16 MB.')}
  finally{bitmap?.close();photoReview=null;}
 };
@@ -430,12 +418,6 @@ $('#tuneOutline').onclick=()=>{
  tuneRoof(initial,describeFootprint,info=>{
   if(review===initial&&info.base===state)showFootprint(info.hit,info.source,info.click);
  });
-};
-$('#toggleSections').onclick=()=>{
- if(!review?.enhanced||review.base!==state||view!=='map'||tool!=='auto')return;
- const {enhanced,hit,source,click}=review;
- const next=hit===enhanced?{...hit,...hit.originalPick,points:hit.originalPoints,originalPoints:null,sections:[],alignment:null,tuning:undefined,tuned:false,detailSource:null}:enhanced;
- showFootprint(next,source,click,enhanced);
 };
 $('#retryOutline').onclick=()=>{
  const before=review?.before;
